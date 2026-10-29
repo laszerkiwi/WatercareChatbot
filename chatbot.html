@@ -8,23 +8,44 @@
         * { box-sizing: border-box; }
         body {
             margin: 0;
-            padding: 48px 20px;
-            background: #f3f7f8;
+            min-height: 100vh;
+            padding: 0;
+            background: #eef5f5;
             color: #17333d;
             font-family: Arial, sans-serif;
             line-height: 1.5;
         }
+        header {
+            padding: 18px clamp(20px, 5vw, 64px);
+            background: #fff;
+            border-bottom: 3px solid #00a7ad;
+            box-shadow: 0 2px 10px rgba(23, 51, 61, 0.06);
+        }
+        .brand { color: #073c49; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
         main {
-            max-width: 680px;
+            max-width: 980px;
             margin: 0 auto;
+            padding: 48px 20px;
         }
         .card {
-            padding: 36px;
+            display: grid;
+            grid-template-columns: minmax(220px, 0.72fr) minmax(0, 1.28fr);
+            overflow: hidden;
             background: #fff;
             border: 1px solid #dce7ea;
-            border-radius: 12px;
-            box-shadow: 0 8px 28px rgba(23, 51, 61, 0.07);
+            border-radius: 16px;
+            box-shadow: 0 16px 45px rgba(23, 51, 61, 0.12);
         }
+        .intro-panel {
+            padding: 40px 34px;
+            background: linear-gradient(145deg, #073c49, #087c87);
+            color: #fff;
+        }
+        .intro-panel h1 { color: #fff; }
+        .intro-panel .intro { color: #d9edef; }
+        .intro-panel .notice { background: rgba(255,255,255,.12); color: #fff; }
+        .form-panel { padding: 36px 40px; }
+        .notice { margin-top: 28px; }
         .eyebrow {
             margin: 0 0 8px;
             color: #087c87;
@@ -105,32 +126,29 @@
             font-size: 13px;
             text-align: center;
         }
-        @media (max-width: 520px) {
-            body { padding: 20px 12px; }
-            .card { padding: 24px 18px; }
+        @media (max-width: 720px) {
+            header { padding: 16px 20px; }
+            main { padding: 24px 12px; }
+            .card { grid-template-columns: 1fr; }
+            .intro-panel, .form-panel { padding: 28px 22px; }
         }
     </style>
 </head>
 <body>
+    <header><div class="brand">Watercare</div></header>
     <main>
         <section class="card">
-            <p class="eyebrow">Water fault report</p>
-            <h1>Report a water leak</h1>
-            <p class="intro">Tell us where the leak is and what you have noticed.</p>
+            <div class="intro-panel">
+                <p class="eyebrow" style="color:#8ee4e5">Water fault report</p>
+                <h1>Report a water leak</h1>
+                <p class="intro">Tell us where the leak is and what you have noticed. We’ll use your details to follow up if we need more information.</p>
+                <p class="notice">For immediate danger, a burst main, or loss of essential supply, contact emergency services.</p>
+            </div>
+            <div class="form-panel">
 
-            {% if error %}
-            <p class="message" role="alert">{{ error }}</p>
-            {% endif %}
+            <p class="notice" id="form-notice">Complete every field so your report can be reviewed quickly.</p>
 
-            {% if success %}
-            <p class="message" role="status">
-                Report {{ success }} was saved locally. It was not sent to Watercare.
-            </p>
-            <a href="/">Submit another report</a>
-            {% else %}
-            <p class="notice">This demo saves reports on this computer only. It does not notify Watercare.</p>
-
-            <form method="post">
+            <form method="post" action="__API_URL__">
                 <label for="full_name">Full name</label>
                 <input id="full_name" name="full_name" maxlength="120" autocomplete="name" required>
 
@@ -157,7 +175,7 @@
 
                 <button type="submit">Submit report</button>
             </form>
-            {% endif %}
+            </div>
         </section>
         <p class="footnote">Please provide contact details in case more information is needed.</p>
     </main>

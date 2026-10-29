@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Report a Water Leak</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            padding: 0;
+            background: #eef5f5;
+            color: #17333d;
+            font-family: Arial, sans-serif;
+            line-height: 1.5;
+        }
+        header {
+            padding: 18px clamp(20px, 5vw, 64px);
+            background: #fff;
+            border-bottom: 3px solid #00a7ad;
+            box-shadow: 0 2px 10px rgba(23, 51, 61, 0.06);
+        }
+        .brand { color: #073c49; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+        main {
+            max-width: 980px;
+            margin: 0 auto;
+            padding: 48px 20px;
+        }
+        .card {
+            display: grid;
+            grid-template-columns: minmax(220px, 0.72fr) minmax(0, 1.28fr);
+            overflow: hidden;
+            background: #fff;
+            border: 1px solid #dce7ea;
+            border-radius: 16px;
+            box-shadow: 0 16px 45px rgba(23, 51, 61, 0.12);
+        }
+        .intro-panel {
+            padding: 40px 34px;
+            background: linear-gradient(145deg, #073c49, #087c87);
+            color: #fff;
+        }
+        .intro-panel h1 { color: #fff; }
+        .intro-panel .intro { color: #d9edef; }
+        .intro-panel .notice { background: rgba(255,255,255,.12); color: #fff; }
+        .form-panel { padding: 36px 40px; }
+        .notice { margin-top: 28px; }
+        .eyebrow {
+            margin: 0 0 8px;
+            color: #087c87;
+            font-size: 13px;
+            font-weight: bold;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+        h1 {
+            margin: 0;
+            color: #123b4a;
+            font-size: clamp(26px, 5vw, 34px);
+            line-height: 1.2;
+        }
+        .intro {
+            margin: 12px 0 28px;
+            color: #526971;
+        }
+        .notice, .message {
+            margin: 0 0 22px;
+            padding: 13px 15px;
+            border-radius: 6px;
+        }
+        .notice {
+            background: #eef7f8;
+            color: #35545d;
+            font-size: 14px;
+        }
+        .message {
+            background: #fff4e5;
+            color: #744a11;
+        }
+        label {
+            display: block;
+            margin: 18px 0 6px;
+            color: #203d46;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        input, select, textarea {
+            width: 100%;
+            padding: 11px 12px;
+            border: 1px solid #b9cbd0;
+            border-radius: 6px;
+            background: #fff;
+            color: #17333d;
+            font: inherit;
+        }
+        input:focus, select:focus, textarea:focus {
+            border-color: #087c87;
+            outline: 3px solid rgba(8, 124, 135, 0.16);
+        }
+        textarea {
+            min-height: 112px;
+            resize: vertical;
+        }
+        button {
+            width: 100%;
+            margin-top: 26px;
+            padding: 13px 18px;
+            border: 0;
+            border-radius: 6px;
+            background: #087c87;
+            color: #fff;
+            cursor: pointer;
+            font: inherit;
+            font-weight: bold;
+        }
+        button:hover { background: #066771; }
+        button:focus-visible, a:focus-visible {
+            outline: 3px solid #f1b34c;
+            outline-offset: 3px;
+        }
+        a { color: #087c87; font-weight: bold; }
+        .footnote {
+            margin: 20px 0 0;
+            color: #657a80;
+            font-size: 13px;
+            text-align: center;
+        }
+        @media (max-width: 720px) {
+            header { padding: 16px 20px; }
+            main { padding: 24px 12px; }
+            .card { grid-template-columns: 1fr; }
+            .intro-panel, .form-panel { padding: 28px 22px; }
+        }
+    </style>
+</head>
+<body>
+    <header><div class="brand">Watercare</div></header>
+    <main>
+        <section class="card">
+            <div class="intro-panel">
+                <p class="eyebrow" style="color:#8ee4e5">Water fault report</p>
+                <h1>Report a water leak</h1>
+                <p class="intro">Tell us where the leak is and what you have noticed. We’ll use your details to follow up if we need more information.</p>
+                <p class="notice">For immediate danger, a burst main, or loss of essential supply, contact emergency services.</p>
+            </div>
+            <div class="form-panel">
+
+            <p class="notice" id="form-notice">Complete every field so your report can be reviewed quickly.</p>
+
+            <form method="post" action="__API_URL__">
+                <label for="full_name">Full name</label>
+                <input id="full_name" name="full_name" maxlength="120" autocomplete="name" required>
+
+                <label for="email_address">Email address</label>
+                <input id="email_address" name="email_address" type="email" maxlength="254" autocomplete="email" required>
+
+                <label for="phone_number">Phone number</label>
+                <input id="phone_number" name="phone_number" type="tel" maxlength="30" autocomplete="tel" required>
+
+                <label for="fault_address">Leak address</label>
+                <input id="fault_address" name="fault_address" maxlength="250" autocomplete="street-address" required>
+
+                <label for="fault_details">What happened?</label>
+                <textarea id="fault_details" name="fault_details" maxlength="2000" required></textarea>
+
+                <label for="abrasiveness">How severe is the leak?</label>
+                <select id="abrasiveness" name="abrasiveness" required>
+                    <option value="">Choose a priority</option>
+                    <option value="P1">P1 — Fire hydrant flow</option>
+                    <option value="P2">P2 — Garden hose flow</option>
+                    <option value="P3">P3 — Full kitchen tap flow</option>
+                    <option value="P4">P4 — Half kitchen tap flow</option>
+                </select>
+
+                <button type="submit">Submit report</button>
+            </form>
+            </div>
+        </section>
+        <p class="footnote">Please provide contact details in case more information is needed.</p>
+    </main>
+</body>
+</html>

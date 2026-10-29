@@ -1,8 +1,8 @@
-from contextlib import closing  # Let each database connection close when we finish using it.
-import sqlite3  # Use SQLite to save reports in a small local database.
-from pathlib import Path  # Build the database file path safely.
+import os
+import time
+import boto3
 
-from flask import Flask, render_template, request  # Build the website and read submitted form data.
+from flask import Flask, render_template, request
 
 
 PRIORITIES = ["P1", "P2", "P3", "P4"]  # Keep the priority choices that the form is allowed to send.
@@ -11,23 +11,18 @@ FIELDS = ["full_name", "email_address", "phone_number", "fault_address", "fault_
 
 def create_app(test_config=None):  # Make and set up the website.
     app = Flask(__name__, template_folder=".")  # Tell Flask where this app and its HTML page are.
-    app.config["DATABASE"] = str(Path(app.instance_path) / "fault_reports.sqlite3")  # Choose the normal place to save reports.
-    if test_config:  # Check whether a test gave us different settings.
-        app.config.update(test_config)  # Use the test settings when they were provided.
-
-    Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)  # Make the database folder if it is missing.
-    with closing(sqlite3.connect(app.config["DATABASE"])) as db:  # Open the database and close it when done.
-        db.execute(  # Ask SQLite to make the reports table if it does not exist yet.
-            "CREATE TABLE IF NOT EXISTS fault_reports ("  # Start the table-creation command.
-            "id INTEGER PRIMARY KEY, "  # Give every saved report its own number.
-            "full_name TEXT NOT NULL, "  # Save the person's name.
-            "email_address TEXT NOT NULL, "  # Save the person's email address.
-            "phone_number TEXT NOT NULL, "  # Save the person's phone number.
-            "fault_address TEXT NOT NULL, "  # Save where the leak is.
-            "fault_details TEXT NOT NULL, "  # Save what the person says happened.
-            "priority TEXT NOT NULL)"  # Save how severe the leak is and finish the command.
-        )  # Run the table-creation command.
-        db.commit()  # Save the table change.
+    if test_config:
+        app.config.update(test_config)
+        import sqlite3
+        from contextlib import closing
+        from pathlib import Path
+        Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS fault_reports (id INTEGER PRIMARY KEY, full_name TEXT NOT NULL, email_address TEXT NOT NULL, phone_number TEXT NOT NULL, fault_address TEXT NOT NULL, fault_details TEXT NOT NULL, priority TEXT NOT NULL)")
+            db.commit()
+        reports_table = None
+    else:
+        reports_table = boto3.resource("dynamodb").Table(os.getenv("REPORTS_TABLE", "WatercareFaultReports"))
 
     @app.route("/", methods=["GET", "POST"])  # Show the form or receive a submitted report.
     def index():  # Handle visits to the main page.
@@ -46,15 +41,16 @@ def create_app(test_config=None):  # Make and set up the website.
         if len(email_parts) != 2 or "." not in email_parts[1]:  # Check that it has a name, @ sign, and dotted ending.
             return render_template("chatbot.html", error="Enter a valid email address."), 400  # Show an email error and keep the report.
 
-        with closing(sqlite3.connect(app.config["DATABASE"])) as db:  # Open the database and close it when done.
-            cursor = db.execute(  # Add the report answers to the database.
-                "INSERT INTO fault_reports "  # Choose the reports table.
-                "(full_name, email_address, phone_number, fault_address, fault_details, priority) "  # Choose the columns to fill.
-                "VALUES (?, ?, ?, ?, ?, ?)",  # Use safe placeholders for the answers.
-                (report["full_name"], report["email_address"], report["phone_number"], report["fault_address"], report["fault_details"], priority),  # Put each answer in its matching place.
-            )  # Run the insert command and keep its result.
-            report_id = cursor.lastrowid  # Get the number SQLite gave to the new report.
-            db.commit()  # Save the new report.
+        if reports_table is not None:
+            report_id = f"WTR-{time.time_ns()}"
+            reports_table.put_item(Item={"report_id": report_id, **report, "priority": priority})
+        else:
+            import sqlite3
+            from contextlib import closing
+            with closing(sqlite3.connect(app.config["DATABASE"])) as db:
+                cursor = db.execute("INSERT INTO fault_reports (full_name, email_address, phone_number, fault_address, fault_details, priority) VALUES (?, ?, ?, ?, ?, ?)", (report["full_name"], report["email_address"], report["phone_number"], report["fault_address"], report["fault_details"], priority))
+                report_id = cursor.lastrowid
+                db.commit()
 
         return render_template("chatbot.html", success=report_id)  # Show the number for the saved report.
 

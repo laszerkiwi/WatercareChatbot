@@ -1,0 +1,27 @@
+$ErrorActionPreference = 'Stop'
+$ProjectRoot = $PSScriptRoot
+$PackageDir = Join-Path $ProjectRoot '.lambda-package'
+$ZipPath = Join-Path $ProjectRoot 'watercare-chatbot.zip'
+Remove-Item $PackageDir, $ZipPath -Recurse -Force -ErrorAction SilentlyContinue
+New-Item $PackageDir -ItemType Directory | Out-Null
+py -3 -m pip install --platform manylinux2014_x86_64 --python-version 312 --implementation cp --only-binary=:all: --target $PackageDir -r (Join-Path $ProjectRoot 'requirements.txt')
+Copy-Item (Join-Path $ProjectRoot 'app.py'),(Join-Path $ProjectRoot 'lambda_function.py'),(Join-Path $ProjectRoot 'chatbot.html') $PackageDir
+Compress-Archive -Path (Join-Path $PackageDir '*') -DestinationPath $ZipPath
+$account = aws sts get-caller-identity --query Account --output text
+$bucket = "watercare-chatbot-deploy-$account"
+$ErrorActionPreference = 'Continue'
+aws s3api head-bucket --bucket $bucket 2>$null
+$bucketMissing = $LASTEXITCODE -ne 0
+$ErrorActionPreference = 'Stop'
+if ($bucketMissing) { aws s3api create-bucket --bucket $bucket --region us-east-2 --create-bucket-configuration LocationConstraint=us-east-2 }
+aws cloudformation package --template-file (Join-Path $ProjectRoot 'template.yaml') --s3-bucket $bucket --output-template-file (Join-Path $ProjectRoot 'packaged.yaml')
+aws cloudformation deploy --template-file (Join-Path $ProjectRoot 'packaged.yaml') --stack-name WatercareChatbotServerless --capabilities CAPABILITY_IAM
+$api = aws cloudformation describe-stacks --stack-name WatercareChatbotServerless --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text
+$bucket = aws cloudformation describe-stacks --stack-name WatercareChatbotServerless --query "Stacks[0].Outputs[?OutputKey=='WebsiteBucketName'].OutputValue" --output text
+$tempFile = Join-Path $env:TEMP "watercare-chatbot-$PID.html"
+(Get-Content (Join-Path $ProjectRoot 'chatbot.html') -Raw).Replace('__API_URL__', $api) | Set-Content $tempFile -NoNewline
+aws s3 cp $tempFile "s3://$bucket/chatbot.html"
+aws s3 cp $tempFile "s3://$bucket/index.html"
+Remove-Item $tempFile -Force
+$url = aws cloudformation describe-stacks --stack-name WatercareChatbotServerless --query "Stacks[0].Outputs[?OutputKey=='WebsiteUrl'].OutputValue" --output text
+Write-Host "Watercare Chatbot deployed at: $url"
