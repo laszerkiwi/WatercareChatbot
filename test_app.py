@@ -23,34 +23,49 @@ class FaultReportTests(unittest.TestCase):
         response = self.client.post(
             "/",
             data={
-                "full_name": "A Person",
+                "first_name": "A",
+                "last_name": "Person",
                 "email_address": "person@example.com",
-                "phone_number": "09 123 4567",
-                "fault_address": "1 Example Street",
-                "fault_details": "Water is leaking from the roadside pipe.",
-                "abrasiveness": "P2",
+                "phone_number": "091234567",
+                "house_number": "1",
+                "street_name": "Example Street",
+                "suburb": "Example",
+                "postcode": "1010",
+                "fault_type": "water",
+                "water_fault_type": "water-leak",
+                "water_leak_location": "meter-box-road",
+                "water_leak_rate": "full-kitchen-tap",
+                "water_leak_access_issues": "no",
+                "water_leak_property_damage": "no",
             },
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Report 1 was saved locally", response.data)
-        self.assertIn(b"not sent to Watercare", response.data)
+        self.assertIn(b"Report 1 was saved.", response.data)
         with closing(sqlite3.connect(self.app.config["DATABASE"])) as db:
             row = db.execute(
-                "SELECT full_name, priority FROM fault_reports WHERE id = 1"
+                "SELECT first_name, last_name, water_fault_type FROM fault_reports WHERE id = 1"
             ).fetchone()
-        self.assertEqual(row, ("A Person", "P2"))
+        self.assertEqual(row, ("A", "Person", "water-leak"))
 
     def test_invalid_email_is_rejected_without_saving(self):
         response = self.client.post(
             "/",
             data={
-                "full_name": "A Person",
+                "first_name": "A",
+                "last_name": "Person",
                 "email_address": "not-an-email",
-                "phone_number": "09 123 4567",
-                "fault_address": "1 Example Street",
-                "fault_details": "Water is leaking.",
-                "abrasiveness": "P2",
+                "phone_number": "091234567",
+                "house_number": "1",
+                "street_name": "Example Street",
+                "suburb": "Example",
+                "postcode": "1010",
+                "fault_type": "water",
+                "water_fault_type": "water-leak",
+                "water_leak_location": "meter-box-road",
+                "water_leak_rate": "full-kitchen-tap",
+                "water_leak_access_issues": "no",
+                "water_leak_property_damage": "no",
             },
         )
 
