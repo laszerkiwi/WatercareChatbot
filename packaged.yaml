@@ -43,7 +43,7 @@ Resources:
       Runtime: python3.12
       Handler: lambda_function.lambda_handler
       CodeUri: 
-        s3://watercare-chatbot-deploy-324096428043/f5a172c4385d0e53e0e25e54380b4ddf
+        s3://watercare-chatbot-deploy-324096428043/05685493ce36de77054601eb999d5ef0
       MemorySize: 256
       Timeout: 30
       Environment:

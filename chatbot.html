@@ -153,7 +153,7 @@
             <div class="form-panel">
 
             <p class="notice" id="form-notice">
-                {% if error %}{{ error }}{% elif success %}Report {{ success }} was saved.{% else %}Complete every field so your report can be reviewed quickly.{% endif %}
+                Complete every field so your report can be reviewed quickly.
             </p>
 
             <form method="post" action="__API_URL__">
@@ -644,8 +644,8 @@
         reportForm.addEventListener('submit', (event) => {
             const messages = {
                 stormwater: 'For stormwater issues, call Auckland Council on 09 301 0101 (available 24/7)',
-                reinstatement: 'Please email faults@water.co.nz with the following information: the Service Request number, address, your contact details and concerns, and any photos if available.',
-                reimbursement: 'Please email faults@water.co.nz with the following information: a paid invoice from your service provider, bank account number and name (for quick processing), Watercare account number, and the Service Request number (or a detailed explanation of the fault).'
+                reinstatement: 'Please email faults@water.co.nz with the following information:\n- Service Request number\n- Address\n- Your contact details and concerns\n- Any photos, if available',
+                reimbursement: 'Please email faults@water.co.nz with the following information:\n- Paid invoice from your service provider\n- Bank account number and name (for quick processing)\n- Watercare account number\n- Service Request number, or a detailed explanation of the fault'
             };
             const message = messages[reportForm.elements.fault_type.value];
 
