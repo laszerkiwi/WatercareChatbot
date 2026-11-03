@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="/favicon.ico">
     <title>Report a Watercare Fault</title>
     <style>
         * { box-sizing: border-box; }
@@ -23,11 +24,13 @@
         .fault-form[hidden] { display: none; }
         .notice, .message { margin: 0 0 22px; padding: 13px 15px; border-radius: 6px; background: #eef7f8; color: #35545d; font-size: 14px; }
         label { display: block; margin: 18px 0 6px; color: #203d46; font-size: 14px; font-weight: bold; }
-        input, select { width: 100%; padding: 11px 12px; border: 1px solid #b9cbd0; border-radius: 6px; background: #fff; color: #17333d; font: inherit; }
-        input:focus, select:focus { border-color: #087c87; outline: 3px solid rgba(8, 124, 135, .16); }
+        input, select, textarea { box-sizing: border-box; width: 100%; padding: 11px 12px; border: 1px solid #b9cbd0; border-radius: 6px; background: #fff; color: #17333d; font: inherit; }
+        textarea { min-height: 120px; resize: none; }
+        input:focus, select:focus, textarea:focus { border-color: #087c87; outline: 3px solid rgba(8, 124, 135, .16); }
         .name-fields, .address-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
         .address-picker { margin-top: 18px; }
-        .address-picker input { background: #fff; }
+        .address-picker input,
+        .address-picker gmp-place-autocomplete { background: #fff; width: 100%; }
         .address-map { height: 280px; margin-top: 12px; border-radius: 8px; overflow: hidden; border: 1px solid #b9cbd0; background: #dde8ea; }
         .address-fields input[readonly] { background: #f3f6f7; }
         button[type="submit"] { width: 100%; margin-top: 26px; padding: 13px 18px; border: 0; border-radius: 6px; background: #087c87; color: #fff; cursor: pointer; font: inherit; font-weight: bold; }
@@ -103,8 +106,12 @@
 
                     <div id="non_leak_questions" hidden>
                         <label for="non_leak_fault_type">What is the type of fault?</label>
-                        <select id="non_leak_fault_type" name="non_leak_fault_type"><option value="">Choose the type of fault</option><option value="faulty-water-meter-gate-valve">Faulty gate valve</option><option value="damaged-missing-meter-hydrant-lid">Damaged/missing lid</option><option value="missing-buried-asset">Missing/buried asset</option><option value="faulty-meter">Faulty meter</option><option value="illegal-connection">Illegal Connection</option><option value="illegal-hydrant-standpipe-use">Illegal hydrant/standpipe use</option><option value="graffiti">Graffiti</option><option value="tanker-filling-station-issue">Tanker filling station issue</option><option value="reinstatement">Reinstatement</option><option value="hydrant-marking">Hydrant marking</option></select>
+                        <select id="non_leak_fault_type" name="non_leak_fault_type"><option value="">Choose the type of fault</option><option value="faulty-water-meter-gate-valve">Faulty gate valve</option><option value="damaged-missing-meter-hydrant-lid">Damaged/missing meter/hydrant lid</option><option value="missing-buried-asset">Missing/buried asset</option><option value="faulty-meter">Faulty meter</option><option value="illegal-connection">Illegal connection</option><option value="illegal-hydrant-standpipe-use">Illegal hydrant/standpipe use</option><option value="graffiti">Graffiti</option><option value="tanker-filling-station-issue">Tanker filling station issue</option><option value="reinstatement">Reinstatement</option><option value="hydrant-marking">Hydrant marking</option></select>
                         <label for="non_leak_safety_hazards">Is this fault causing any safety hazards or property damage?</label><select id="non_leak_safety_hazards" name="non_leak_safety_hazards"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                    </div>
+                    <div id="water_fault_details_section" hidden>
+                        <label for="water_fault_details">Fault details</label>
+                        <textarea id="water_fault_details" name="fault_details" maxlength="1000" rows="5"></textarea>
                     </div>
                     <button type="submit">Submit report</button>
                 </form>
@@ -142,6 +149,10 @@
                         <label for="blockage_plumber_visited">Has a plumber/drainlayer been out to investigate?</label><select id="blockage_plumber_visited" name="blockage_plumber_visited"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
                         <label for="blockage_cctv">Has the blockage been recorded with CCTV? If yes, email this to faults@water.co.nz</label><select id="blockage_cctv" name="blockage_cctv"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
                         <label for="blockage_internal_plumbing">Is this blockage causing any internal plumbing issues?</label><select id="blockage_internal_plumbing" name="blockage_internal_plumbing"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                    </div>
+                    <div id="wastewater_fault_details_section" hidden>
+                        <label for="wastewater_fault_details">Fault details</label>
+                        <textarea id="wastewater_fault_details" name="fault_details" maxlength="1000" rows="5"></textarea>
                     </div>
                     <button type="submit">Submit report</button>
                 </form>
@@ -187,8 +198,10 @@
 
         const googleMapsApiKey = '__GOOGLE_MAPS_API_KEY__';
 
-        function initializeAddressPickers() {
+        async function initializeAddressPickers() {
             if (!window.google || !googleMapsApiKey || googleMapsApiKey.startsWith('__')) return;
+
+            const { PlaceAutocompleteElement } = await google.maps.importLibrary('places');
 
             document.querySelectorAll('.fault-form').forEach((form) => {
                 const searchInput = form.querySelector('.address-search');
@@ -201,35 +214,44 @@
                     mapTypeControl: false
                 });
                 const marker = new google.maps.Marker({ map, visible: false });
-                const autocomplete = new google.maps.places.Autocomplete(searchInput, {
-                    componentRestrictions: { country: 'nz' },
-                    fields: ['address_components', 'formatted_address', 'geometry', 'name']
+                const autocomplete = new PlaceAutocompleteElement({
+                    includedRegionCodes: ['nz'],
+                    locationBias: {
+                        center: { lat: -36.8485, lng: 174.7633 },
+                        radius: 50000
+                    }
                 });
-                autocomplete.setFields(['address_components', 'formatted_address', 'geometry']);
+                autocomplete.className = searchInput.className;
+                autocomplete.placeholder = 'Search for an address in Auckland';
+                autocomplete.setAttribute('aria-label', 'Search for the fault address');
+                searchInput.replaceWith(autocomplete);
 
-                autocomplete.addListener('place_changed', () => {
-                    const place = autocomplete.getPlace();
-                    if (!place.geometry || !place.address_components) return;
+                autocomplete.addEventListener('gmp-select', async ({ placePrediction }) => {
+                    const place = placePrediction.toPlace();
+                    await place.fetchFields({
+                        fields: ['addressComponents', 'formattedAddress', 'location']
+                    });
+                    if (!place.location || !place.addressComponents) return;
 
-                    const components = Object.fromEntries(place.address_components.map((component) => [
+                    const components = Object.fromEntries(place.addressComponents.map((component) => [
                         component.types[0],
-                        component.long_name
+                        component.longText
                     ]));
                     form.querySelector('[name="house_number"]').value = components.street_number || '';
                     form.querySelector('[name="street_name"]').value = components.route || '';
                     form.querySelector('[name="suburb"]').value =
                         components.sublocality_level_1 || components.locality || '';
                     form.querySelector('[name="postcode"]').value = components.postal_code || '';
-                    form.querySelector('.formatted-address').value = place.formatted_address || '';
-                    form.querySelector('.address-latitude').value = place.geometry.location.lat();
-                    form.querySelector('.address-longitude').value = place.geometry.location.lng();
+                    form.querySelector('.formatted-address').value = place.formattedAddress || '';
+                    form.querySelector('.address-latitude').value = place.location.lat();
+                    form.querySelector('.address-longitude').value = place.location.lng();
 
-                    map.setCenter(place.geometry.location);
+                    map.setCenter(place.location);
                     map.setZoom(17);
-                    marker.setPosition(place.geometry.location);
+                    marker.setPosition(place.location);
                     marker.setVisible(true);
                 });
-                searchInput.dataset.mapsReady = 'true';
+                autocomplete.dataset.mapsReady = 'true';
             });
         }
 
@@ -274,21 +296,37 @@
         }
 
         const waterType = document.querySelector('#water_fault_type');
-        waterType.addEventListener('change', () => updateSection(waterType, {
-            'water-leak': document.querySelector('#water_leak_questions'),
-            'no-water': document.querySelector('#no_water_questions'),
-            'water-pressure': document.querySelector('#water_pressure_questions'),
-            'discoloured-tainted-water': document.querySelector('#tainted_water_questions'),
-            'non-leak': document.querySelector('#non_leak_questions')
-        }));
+        const waterFaultDetails = document.querySelector('#water_fault_details');
+        const waterFaultDetailsSection = document.querySelector('#water_fault_details_section');
+        waterType.addEventListener('change', () => {
+            updateSection(waterType, {
+                'water-leak': document.querySelector('#water_leak_questions'),
+                'no-water': document.querySelector('#no_water_questions'),
+                'water-pressure': document.querySelector('#water_pressure_questions'),
+                'discoloured-tainted-water': document.querySelector('#tainted_water_questions'),
+                'non-leak': document.querySelector('#non_leak_questions')
+            });
+            const selected = Boolean(waterType.value);
+            waterFaultDetailsSection.hidden = !selected;
+            waterFaultDetails.required = selected;
+            if (!selected) waterFaultDetails.value = '';
+        });
 
         const wastewaterType = document.querySelector('#wastewater_fault_type');
-        wastewaterType.addEventListener('change', () => updateSection(wastewaterType, {
-            'overflow': document.querySelector('#wastewater_overflow_questions'),
-            'odour': document.querySelector('#wastewater_odour_questions'),
-            'manhole': document.querySelector('#wastewater_manhole_questions'),
-            'blockage': document.querySelector('#wastewater_blockage_questions')
-        }));
+        const wastewaterFaultDetails = document.querySelector('#wastewater_fault_details');
+        const wastewaterFaultDetailsSection = document.querySelector('#wastewater_fault_details_section');
+        wastewaterType.addEventListener('change', () => {
+            updateSection(wastewaterType, {
+                'overflow': document.querySelector('#wastewater_overflow_questions'),
+                'odour': document.querySelector('#wastewater_odour_questions'),
+                'manhole': document.querySelector('#wastewater_manhole_questions'),
+                'blockage': document.querySelector('#wastewater_blockage_questions')
+            });
+            const selected = Boolean(wastewaterType.value);
+            wastewaterFaultDetailsSection.hidden = !selected;
+            wastewaterFaultDetails.required = selected;
+            if (!selected) wastewaterFaultDetails.value = '';
+        });
 
         document.querySelector('#other-form').addEventListener('submit', (event) => {
             const messages = {
@@ -320,6 +358,40 @@
                 event.preventDefault();
                 window.alert('Please email us at faults@water.co.nz with your contact details and as much detail about this fault as possible.');
             }
+        });
+
+        document.querySelectorAll('.fault-form').forEach((form) => {
+            form.addEventListener('submit', async (event) => {
+                if (event.defaultPrevented || form.id === 'other-form') return;
+
+                event.preventDefault();
+                const submitButton = form.querySelector('button[type="submit"]');
+                submitButton.disabled = true;
+
+                try {
+                    const response = await fetch(form.action, {
+                        method: 'POST',
+                        body: new FormData(form),
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+                    });
+                    const result = await response.json().catch(() => ({}));
+
+                    if (!response.ok) {
+                        throw new Error(result.error || 'The report could not be submitted.');
+                    }
+
+                    form.reset();
+                    form.querySelectorAll('select').forEach((select) => {
+                        select.dispatchEvent(new Event('change'));
+                    });
+                    document.querySelector('.notice').textContent =
+                        `Report ${result.report_id} was saved. You can submit another report.`;
+                } catch (error) {
+                    document.querySelector('.notice').textContent = error.message;
+                } finally {
+                    submitButton.disabled = false;
+                }
+            });
         });
     </script>
 </body>

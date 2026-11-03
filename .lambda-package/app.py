@@ -5,7 +5,7 @@ import time
 import logging
 import boto3
 
-from flask import Flask, render_template, request
+from flask import Flask, jsonify, render_template, request
 
 
 # Store the form fields that every report must include.
@@ -17,6 +17,7 @@ BASE_FIELDS = [
 # Store the extra fields that appear only for certain fault choices.
 CONDITIONAL_FIELDS = [
     "formatted_address", "address_latitude", "address_longitude",
+    "fault_details",
     "water_fault_type",
     "water_leak_location", "water_leak_rate", "water_leak_access_issues", "water_leak_property_damage",
     "all_taps_affected", "neighbours_affected", "water_meter_checked",
@@ -49,7 +50,7 @@ FAULT_FIELDS = {
 def required_fields_for(report):
     required = list(BASE_FIELDS)
     if report["fault_type"] == "water":
-        required += FAULT_FIELDS["water"]
+        required += FAULT_FIELDS["water"] + ["fault_details"]
         water_fields = {
             "water-leak": ["water_leak_location", "water_leak_rate", "water_leak_access_issues", "water_leak_property_damage"],
             "no-water": ["all_taps_affected", "neighbours_affected", "water_meter_checked"],
@@ -59,7 +60,7 @@ def required_fields_for(report):
         }
         required += water_fields.get(report.get("water_fault_type"), [])
     elif report["fault_type"] == "wastewater":
-        required += FAULT_FIELDS["wastewater"]
+        required += FAULT_FIELDS["wastewater"] + ["fault_details"]
         wastewater_fields = {
             "overflow": ["overflow_source", "overflow_raw_sewage", "overflow_stormwater", "overflow_access_issues", "overflow_internal_plumbing", "overflow_plumber_contacted", "overflow_odour", "overflow_property_damage"],
             "odour": ["odour_source", "odour_access_issues", "odour_frequency"],
@@ -109,12 +110,46 @@ FIELD_LABELS = {
     "blockage_internal_plumbing": "Is internal plumbing affected?",
 }
 
+# Convert internal option values into the wording shown in the frontend.
+VALUE_LABELS = {
+    "water": "Water",
+    "wastewater": "Wastewater",
+    "water-leak": "Water leak",
+    "no-water": "No water",
+    "water-pressure": "Water pressure",
+    "discoloured-tainted-water": "Discoloured/tainted water",
+    "non-leak": "Non-leak",
+    "meter-box-road": "Between the water meter box and the road",
+    "inside-meter-box": "Inside the water meter box",
+    "meter-box-house": "Between the water meter box and the house",
+    "half-kitchen-tap": "Like a kitchen tap on half",
+    "full-kitchen-tap": "Like a kitchen tap on full",
+    "garden-hose": "Like a garden hose",
+    "fire-hydrant": "Like a fire hydrant",
+    "faulty-water-meter-gate-valve": "Faulty gate valve",
+    "damaged-missing-meter-hydrant-lid": "Damaged/missing meter/hydrant lid",
+    "missing-buried-asset": "Missing/buried asset",
+    "faulty-meter": "Faulty meter",
+    "illegal-connection": "Illegal connection",
+    "illegal-hydrant-standpipe-use": "Illegal hydrant/standpipe use",
+    "graffiti": "Graffiti",
+    "tanker-filling-station-issue": "Tanker filling station issue",
+    "reinstatement": "Reinstatement",
+    "hydrant-marking": "Hydrant marking",
+    "overflow": "Overflow",
+    "odour": "Odour",
+    "manhole": "Manhole",
+    "blockage": "Blockage",
+    "gully-trap": "Gully trap - the drain next to the house",
+    "another-location": "Another location",
+    "intermittent": "Intermittent",
+    "constant": "Constant",
+    "not-applicable": "Not Applicable",
+}
+
 
 def format_fault_email(report, report_id):
     lines = [
-        "New Water/Wastewater fault report",
-        f"Report ID: {report_id}",
-        "",
         "Customer details",
         f"First name: {report['first_name']}",
         f"Last name: {report['last_name']}",
@@ -122,14 +157,22 @@ def format_fault_email(report, report_id):
         f"Email address: {report['email_address']}",
         f"Fault address: {report.get('formatted_address') or ', '.join(part for part in [report['house_number'], report['street_name'], report['suburb'], report['postcode']] if part)}",
         "",
-        "Fault details",
     ]
     lines.append(f"{FIELD_LABELS['fault_type']}: {report['fault_type'].title()}")
 
     for field, label in FIELD_LABELS.items():
         if field in {"fault_type", "formatted_address"} or not report.get(field):
             continue
-        lines.append(f"{label}: {report[field].replace('-', ' ').replace('_', ' ').title()}")
+        answer = VALUE_LABELS.get(report[field], report[field])
+        answer = str(answer)
+        answer = answer[:1].upper() + answer[1:] if answer else answer
+        lines.append(f"{label.rstrip('?').strip()}: {answer}")
+
+    if report.get("fault_details"):
+        fault_details = report["fault_details"]
+        fault_details = fault_details[:1].upper() + fault_details[1:] if fault_details else fault_details
+        lines.append("")
+        lines.append(f"Fault details: {fault_details}")
 
     return "\n".join(lines)
 
@@ -144,7 +187,7 @@ def send_fault_email(report, report_id):
         Source=sender,
         Destination={"ToAddresses": [recipient]},
         Message={
-            "Subject": {"Data": f"New {report['fault_type'].title()} fault report {report_id}"},
+            "Subject": {"Data": f"Fault report - {report['fault_type'].title()}"},
             "Body": {"Text": {"Data": format_fault_email(report, report_id)}},
         },
     )
@@ -182,6 +225,11 @@ def create_app(test_config=None):  # Make and set up the website.
     # Handle requests to the website's main page.
     @app.route("/", methods=["GET", "POST"])  # Show the form or receive a submitted report.
     def index():  # Handle visits to the main page.
+        allowed_origin = os.getenv("ALLOWED_WEB_ORIGIN")
+        if allowed_origin and request.method == "POST" and request.headers.get("Origin"):
+            if request.headers["Origin"].rstrip("/") != allowed_origin.rstrip("/"):
+                return jsonify(error="Submission origin is not allowed."), 403
+
         # Show the form when the customer opens the page.
         if request.method == "GET":  # Check whether someone is just opening the page.
             return render_template("chatbot.html")  # Show the empty report form.
@@ -190,6 +238,9 @@ def create_app(test_config=None):  # Make and set up the website.
         report = {}  # Make an empty place to keep the report answers.
         for field in FIELDS:  # Look at each report field one at a time.
             report[field] = request.form.get(field, "").strip()  # Read the answer and remove extra spaces.
+
+        if len(report["fault_details"]) > 1000:
+            return render_template("chatbot.html", error="Fault details must be 1000 characters or fewer."), 400
 
         # Check that the main fault type is one of the allowed choices.
         if report["fault_type"] not in FAULT_TYPES:
@@ -232,6 +283,8 @@ def create_app(test_config=None):  # Make and set up the website.
         except Exception:
             logging.exception("Unable to send fault report email for report %s", report_id)
 
+        if request.headers.get("Accept") == "application/json" or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return jsonify(success=True, report_id=report_id)
         return render_template("chatbot.html", success=report_id)  # Show the number for the saved report.
 
     # Return the finished Flask website.

@@ -1,6 +1,23 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Watercare chatbot Flask service
+Globals:
+  HttpApi:
+    CorsConfiguration:
+      AllowOrigins:
+        - !Sub "https://${WebsiteDistribution.DomainName}"
+      AllowHeaders:
+        - Content-Type
+        - Accept
+        - X-Requested-With
+      AllowMethods:
+        - GET
+        - POST
+        - OPTIONS
+      MaxAge: 300
+    DefaultRouteSettings:
+      ThrottlingBurstLimit: 25
+      ThrottlingRateLimit: 10
 Resources:
   ReportsTable:
     Type: AWS::DynamoDB::Table
@@ -13,11 +30,37 @@ Resources:
   WebsiteBucket:
     Type: AWS::S3::Bucket
     Properties:
-      PublicAccessBlockConfiguration: {BlockPublicAcls: false, BlockPublicPolicy: false, IgnorePublicAcls: false, RestrictPublicBuckets: false}
-      WebsiteConfiguration: {IndexDocument: chatbot.html}
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
       OwnershipControls:
         Rules:
           - ObjectOwnership: BucketOwnerPreferred
+  WebsiteOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: WatercareChatbotWebsite
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  WebsiteDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        Origins:
+          - Id: WatercareWebsiteOrigin
+            DomainName: !GetAtt WebsiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebsiteOriginAccessControl.Id
+            S3OriginConfig: {}
+        DefaultCacheBehavior:
+          TargetOriginId: WatercareWebsiteOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS]
+          CachedMethods: [GET, HEAD]
+          ForwardedValues:
+            QueryString: false
+            Cookies: {Forward: none}
   WebsitePolicy:
     Type: AWS::S3::BucketPolicy
     Properties:
@@ -25,9 +68,13 @@ Resources:
       PolicyDocument:
         Statement:
           - Effect: Allow
-            Principal: '*'
+            Principal:
+              Service: cloudfront.amazonaws.com
             Action: s3:GetObject
             Resource: !Sub '${WebsiteBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${WebsiteDistribution}'
   WatercareChatbotFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -41,14 +88,18 @@ Resources:
           REPORTS_TABLE: !Ref ReportsTable
           SES_ENABLED: 'true'
           FAULT_EMAIL_RECIPIENT: shane.desouza@water.co.nz
+          ALLOWED_WEB_ORIGIN: !Sub 'https://${WebsiteDistribution.DomainName}'
       Policies:
-        - DynamoDBCrudPolicy: {TableName: !Ref ReportsTable}
+        - Statement:
+            Effect: Allow
+            Action: dynamodb:PutItem
+            Resource: !GetAtt ReportsTable.Arn
         - Statement:
             Effect: Allow
             Action:
               - ses:SendEmail
-              - ses:SendRawEmail
-            Resource: '*'
+            Resource:
+              - !Sub 'arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/shane.desouza@water.co.nz'
       Events:
         Api:
           Type: HttpApi
@@ -64,6 +115,8 @@ Outputs:
   ApiUrl:
     Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
   WebsiteUrl:
-    Value: !GetAtt WebsiteBucket.WebsiteURL
+    Value: !Sub 'https://${WebsiteDistribution.DomainName}'
+  WebsiteDistributionId:
+    Value: !Ref WebsiteDistribution
   WebsiteBucketName:
     Value: !Ref WebsiteBucket

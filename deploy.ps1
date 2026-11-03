@@ -15,7 +15,9 @@ $bucketMissing = $LASTEXITCODE -ne 0
 $ErrorActionPreference = 'Stop'
 if ($bucketMissing) { aws s3api create-bucket --bucket $bucket --region us-east-2 --create-bucket-configuration LocationConstraint=us-east-2 }
 aws cloudformation package --template-file (Join-Path $ProjectRoot 'template.yaml') --s3-bucket $bucket --output-template-file (Join-Path $ProjectRoot 'packaged.yaml')
+if ($LASTEXITCODE -ne 0) { throw "CloudFormation package failed." }
 aws cloudformation deploy --template-file (Join-Path $ProjectRoot 'packaged.yaml') --stack-name WatercareChatbotServerless --capabilities CAPABILITY_IAM
+if ($LASTEXITCODE -ne 0) { throw "CloudFormation deployment failed. Review the stack events and output above." }
 $api = aws cloudformation describe-stacks --stack-name WatercareChatbotServerless --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text
 $bucket = aws cloudformation describe-stacks --stack-name WatercareChatbotServerless --query "Stacks[0].Outputs[?OutputKey=='WebsiteBucketName'].OutputValue" --output text
 $tempFile = Join-Path $env:TEMP "watercare-chatbot-$PID.html"
@@ -24,6 +26,11 @@ $googleMapsApiKey = if ($env:GOOGLE_MAPS_API_KEY) { $env:GOOGLE_MAPS_API_KEY } e
 (Get-Content (Join-Path $ProjectRoot 'chatbot.html') -Raw).Replace('__API_URL__', $api).Replace('__GOOGLE_MAPS_API_KEY__', $googleMapsApiKey).Replace($frontendNotice, 'Complete every field so your report can be reviewed quickly.') | Set-Content $tempFile -NoNewline
 aws s3 cp $tempFile "s3://$bucket/chatbot.html"
 aws s3 cp $tempFile "s3://$bucket/index.html"
+aws s3 cp (Join-Path $ProjectRoot 'favicon.ico') "s3://$bucket/favicon.ico" --content-type "image/vnd.microsoft.icon"
 Remove-Item $tempFile -Force
 $url = aws cloudformation describe-stacks --stack-name WatercareChatbotServerless --query "Stacks[0].Outputs[?OutputKey=='WebsiteUrl'].OutputValue" --output text
+$distributionId = aws cloudformation describe-stacks --stack-name WatercareChatbotServerless --query "Stacks[0].Outputs[?OutputKey=='WebsiteDistributionId'].OutputValue" --output text
+if ($distributionId) {
+    aws cloudfront create-invalidation --distribution-id $distributionId --paths "/*"
+}
 Write-Host "Watercare Chatbot deployed at: $url"

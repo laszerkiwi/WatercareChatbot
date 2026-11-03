@@ -1,6 +1,23 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Watercare chatbot Flask service
+Globals:
+  HttpApi:
+    CorsConfiguration:
+      AllowOrigins:
+      - Fn::Sub: https://${WebsiteDistribution.DomainName}
+      AllowHeaders:
+      - Content-Type
+      - Accept
+      - X-Requested-With
+      AllowMethods:
+      - GET
+      - POST
+      - OPTIONS
+      MaxAge: 300
+    DefaultRouteSettings:
+      ThrottlingBurstLimit: 25
+      ThrottlingRateLimit: 10
 Resources:
   ReportsTable:
     Type: AWS::DynamoDB::Table
@@ -16,15 +33,52 @@ Resources:
     Type: AWS::S3::Bucket
     Properties:
       PublicAccessBlockConfiguration:
-        BlockPublicAcls: false
-        BlockPublicPolicy: false
-        IgnorePublicAcls: false
-        RestrictPublicBuckets: false
-      WebsiteConfiguration:
-        IndexDocument: chatbot.html
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
       OwnershipControls:
         Rules:
         - ObjectOwnership: BucketOwnerPreferred
+  WebsiteOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: WatercareChatbotWebsite
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  WebsiteDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        Origins:
+        - Id: WatercareWebsiteOrigin
+          DomainName:
+            Fn::GetAtt:
+            - WebsiteBucket
+            - RegionalDomainName
+          OriginAccessControlId:
+            Fn::GetAtt:
+            - WebsiteOriginAccessControl
+            - Id
+          S3OriginConfig: {}
+        DefaultCacheBehavior:
+          TargetOriginId: WatercareWebsiteOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+          - GET
+          - HEAD
+          - OPTIONS
+          CachedMethods:
+          - GET
+          - HEAD
+          ForwardedValues:
+            QueryString: false
+            Cookies:
+              Forward: none
   WebsitePolicy:
     Type: AWS::S3::BucketPolicy
     Properties:
@@ -33,17 +87,23 @@ Resources:
       PolicyDocument:
         Statement:
         - Effect: Allow
-          Principal: '*'
+          Principal:
+            Service: cloudfront.amazonaws.com
           Action: s3:GetObject
           Resource:
             Fn::Sub: ${WebsiteBucket.Arn}/*
+          Condition:
+            StringEquals:
+              AWS:SourceArn:
+                Fn::Sub: 
+                  arn:aws:cloudfront::${AWS::AccountId}:distribution/${WebsiteDistribution}
   WatercareChatbotFunction:
     Type: AWS::Serverless::Function
     Properties:
       Runtime: python3.12
       Handler: lambda_function.lambda_handler
       CodeUri: 
-        s3://watercare-chatbot-deploy-324096428043/62283b241ba5b5e993b8ba25bd26b3a5
+        s3://watercare-chatbot-deploy-324096428043/56d681fa1aac3f8f22cc74670027cc76
       MemorySize: 256
       Timeout: 30
       Environment:
@@ -52,16 +112,23 @@ Resources:
             Ref: ReportsTable
           SES_ENABLED: 'true'
           FAULT_EMAIL_RECIPIENT: shane.desouza@water.co.nz
+          ALLOWED_WEB_ORIGIN:
+            Fn::Sub: https://${WebsiteDistribution.DomainName}
       Policies:
-      - DynamoDBCrudPolicy:
-          TableName:
-            Ref: ReportsTable
+      - Statement:
+          Effect: Allow
+          Action: dynamodb:PutItem
+          Resource:
+            Fn::GetAtt:
+            - ReportsTable
+            - Arn
       - Statement:
           Effect: Allow
           Action:
           - ses:SendEmail
-          - ses:SendRawEmail
-          Resource: '*'
+          Resource:
+          - Fn::Sub: 
+              arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/shane.desouza@water.co.nz
       Events:
         Api:
           Type: HttpApi
@@ -80,9 +147,10 @@ Outputs:
         https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com
   WebsiteUrl:
     Value:
-      Fn::GetAtt:
-      - WebsiteBucket
-      - WebsiteURL
+      Fn::Sub: https://${WebsiteDistribution.DomainName}
+  WebsiteDistributionId:
+    Value:
+      Ref: WebsiteDistribution
   WebsiteBucketName:
     Value:
       Ref: WebsiteBucket
