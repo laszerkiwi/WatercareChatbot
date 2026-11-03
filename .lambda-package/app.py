@@ -2,6 +2,7 @@
 import os
 import re
 import time
+import logging
 import boto3
 
 from flask import Flask, render_template, request
@@ -22,7 +23,7 @@ CONDITIONAL_FIELDS = [
     "pressure_all_taps_affected", "pressure_neighbours_affected",
     "pressure_water_meter_checked", "pressure_still_usable",
     "tainted_all_taps_affected", "flush_test_conducted",
-    "non_leak_fault_type", "non_leak_safety_hazard",
+    "non_leak_fault_type", "non_leak_safety_hazards",
     "wastewater_fault_type",
     "overflow_source", "overflow_raw_sewage", "overflow_stormwater",
     "overflow_access_issues", "overflow_internal_plumbing",
@@ -54,7 +55,7 @@ def required_fields_for(report):
             "no-water": ["all_taps_affected", "neighbours_affected", "water_meter_checked"],
             "water-pressure": ["pressure_all_taps_affected", "pressure_neighbours_affected", "pressure_water_meter_checked", "pressure_still_usable"],
             "discoloured-tainted-water": ["tainted_all_taps_affected", "flush_test_conducted"],
-            "non-leak": ["non_leak_fault_type", "non_leak_safety_hazard"],
+            "non-leak": ["non_leak_fault_type", "non_leak_safety_hazards"],
         }
         required += water_fields.get(report.get("water_fault_type"), [])
     elif report["fault_type"] == "wastewater":
@@ -67,6 +68,86 @@ def required_fields_for(report):
         }
         required += wastewater_fields.get(report.get("wastewater_fault_type"), [])
     return required
+
+
+# Create a readable email containing only the questions answered by the customer.
+FIELD_LABELS = {
+    "fault_type": "Fault type",
+    "water_fault_type": "Water fault type",
+    "wastewater_fault_type": "Wastewater fault type",
+    "water_leak_location": "Where is this leak coming from?",
+    "water_leak_rate": "How much water is currently leaking?",
+    "water_leak_access_issues": "Are there any access issues?",
+    "water_leak_property_damage": "Is this leak causing property damage?",
+    "all_taps_affected": "Are all taps in the property affected?",
+    "neighbours_affected": "Are neighbours also affected?",
+    "water_meter_checked": "Has the water meter been checked?",
+    "pressure_all_taps_affected": "Are all taps in the property affected?",
+    "pressure_neighbours_affected": "Are neighbours also affected?",
+    "pressure_water_meter_checked": "Has the water meter been checked?",
+    "pressure_still_usable": "Can you still cook/clean/bathe with this pressure?",
+    "tainted_all_taps_affected": "Are all taps in the property affected?",
+    "flush_test_conducted": "Has a flush test been conducted?",
+    "non_leak_fault_type": "Non-leak fault type",
+    "non_leak_safety_hazards": "Is this fault causing safety hazards or property damage?",
+    "overflow_source": "Where is the overflow coming from?",
+    "overflow_raw_sewage": "Is raw sewage overflowing?",
+    "overflow_stormwater": "Is it flowing to stormwater drains/beaches/streams?",
+    "overflow_access_issues": "Are there any access issues?",
+    "overflow_internal_plumbing": "Is internal plumbing affected?",
+    "overflow_plumber_contacted": "Has a plumber/drainlayer been contacted?",
+    "overflow_odour": "Odour to the overflow",
+    "overflow_property_damage": "Is there property damage?",
+    "odour_source": "Where is the odour originating from?",
+    "odour_access_issues": "Are there any access issues?",
+    "odour_frequency": "Is the odour intermittent or constant?",
+    "manhole_open": "Is the manhole currently open?",
+    "manhole_haunching_cracked": "Is the concrete around the manhole cracked?",
+    "blockage_effect": "Overflow or odour caused by the blockage",
+    "blockage_plumber_visited": "Has a plumber/drainlayer investigated?",
+    "blockage_cctv": "Has the blockage been recorded with CCTV?",
+    "blockage_internal_plumbing": "Is internal plumbing affected?",
+}
+
+
+def format_fault_email(report, report_id):
+    lines = [
+        "New Water/Wastewater fault report",
+        f"Report ID: {report_id}",
+        "",
+        "Customer details",
+        f"First name: {report['first_name']}",
+        f"Last name: {report['last_name']}",
+        f"Phone number: {report['phone_number']}",
+        f"Email address: {report['email_address']}",
+        f"Fault address: {report.get('formatted_address') or ', '.join(part for part in [report['house_number'], report['street_name'], report['suburb'], report['postcode']] if part)}",
+        "",
+        "Fault details",
+    ]
+    lines.append(f"{FIELD_LABELS['fault_type']}: {report['fault_type'].title()}")
+
+    for field, label in FIELD_LABELS.items():
+        if field in {"fault_type", "formatted_address"} or not report.get(field):
+            continue
+        lines.append(f"{label}: {report[field].replace('-', ' ').replace('_', ' ').title()}")
+
+    return "\n".join(lines)
+
+
+def send_fault_email(report, report_id):
+    if report["fault_type"] not in {"water", "wastewater"} or not os.getenv("SES_ENABLED"):
+        return
+
+    recipient = os.getenv("FAULT_EMAIL_RECIPIENT", "shane.desouza@water.co.nz")
+    sender = os.getenv("SES_SENDER_EMAIL", recipient)
+    boto3.client("ses", region_name=os.getenv("AWS_REGION", "us-east-2")).send_email(
+        Source=sender,
+        Destination={"ToAddresses": [recipient]},
+        Message={
+            "Subject": {"Data": f"New {report['fault_type'].title()} fault report {report_id}"},
+            "Body": {"Text": {"Data": format_fault_email(report, report_id)}},
+        },
+    )
 
 
 # Add the report table and any missing columns to a local SQLite database.
@@ -145,6 +226,11 @@ def create_app(test_config=None):  # Make and set up the website.
                 )
                 report_id = cursor.lastrowid
                 db.commit()
+
+        try:
+            send_fault_email(report, report_id)
+        except Exception:
+            logging.exception("Unable to send fault report email for report %s", report_id)
 
         return render_template("chatbot.html", success=report_id)  # Show the number for the saved report.
 

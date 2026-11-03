@@ -39,8 +39,16 @@ Resources:
       Environment:
         Variables:
           REPORTS_TABLE: !Ref ReportsTable
+          SES_ENABLED: 'true'
+          FAULT_EMAIL_RECIPIENT: shane.desouza@water.co.nz
       Policies:
         - DynamoDBCrudPolicy: {TableName: !Ref ReportsTable}
+        - Statement:
+            Effect: Allow
+            Action:
+              - ses:SendEmail
+              - ses:SendRawEmail
+            Resource: '*'
       Events:
         Api:
           Type: HttpApi
