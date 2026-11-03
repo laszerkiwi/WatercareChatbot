@@ -15,6 +15,7 @@ BASE_FIELDS = [
 
 # Store the extra fields that appear only for certain fault choices.
 CONDITIONAL_FIELDS = [
+    "formatted_address", "address_latitude", "address_longitude",
     "water_fault_type",
     "water_leak_location", "water_leak_rate", "water_leak_access_issues", "water_leak_property_damage",
     "all_taps_affected", "neighbours_affected", "water_meter_checked",

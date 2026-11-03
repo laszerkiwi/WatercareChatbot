@@ -19,7 +19,9 @@ aws cloudformation deploy --template-file (Join-Path $ProjectRoot 'packaged.yaml
 $api = aws cloudformation describe-stacks --stack-name WatercareChatbotServerless --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text
 $bucket = aws cloudformation describe-stacks --stack-name WatercareChatbotServerless --query "Stacks[0].Outputs[?OutputKey=='WebsiteBucketName'].OutputValue" --output text
 $tempFile = Join-Path $env:TEMP "watercare-chatbot-$PID.html"
-(Get-Content (Join-Path $ProjectRoot 'chatbot.html') -Raw).Replace('__API_URL__', $api) | Set-Content $tempFile -NoNewline
+$frontendNotice = '{% if error %}{{ error }}{% elif success %}Report {{ success }} was saved.{% else %}Complete every field so your report can be reviewed quickly.{% endif %}'
+$googleMapsApiKey = if ($env:GOOGLE_MAPS_API_KEY) { $env:GOOGLE_MAPS_API_KEY } else { '__GOOGLE_MAPS_API_KEY__' }
+(Get-Content (Join-Path $ProjectRoot 'chatbot.html') -Raw).Replace('__API_URL__', $api).Replace('__GOOGLE_MAPS_API_KEY__', $googleMapsApiKey).Replace($frontendNotice, 'Complete every field so your report can be reviewed quickly.') | Set-Content $tempFile -NoNewline
 aws s3 cp $tempFile "s3://$bucket/chatbot.html"
 aws s3 cp $tempFile "s3://$bucket/index.html"
 Remove-Item $tempFile -Force

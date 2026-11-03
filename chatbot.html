@@ -3,140 +3,41 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Report a Water Leak</title>
+    <title>Report a Watercare Fault</title>
     <style>
         * { box-sizing: border-box; }
-        body {
-            margin: 0;
-            min-height: 100vh;
-            padding: 0;
-            background: #eef5f5;
-            color: #17333d;
-            font-family: Arial, sans-serif;
-            line-height: 1.5;
-        }
-        header {
-            padding: 18px clamp(20px, 5vw, 64px);
-            background: #fff;
-            border-bottom: 3px solid #00a7ad;
-            box-shadow: 0 2px 10px rgba(23, 51, 61, 0.06);
-        }
-        .brand { color: #073c49; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
-        main {
-            max-width: 980px;
-            margin: 0 auto;
-            padding: 48px 20px;
-        }
-        .card {
-            display: grid;
-            grid-template-columns: minmax(220px, 0.72fr) minmax(0, 1.28fr);
-            overflow: hidden;
-            background: #fff;
-            border: 1px solid #dce7ea;
-            border-radius: 16px;
-            box-shadow: 0 16px 45px rgba(23, 51, 61, 0.12);
-        }
-        .intro-panel {
-            padding: 40px 34px;
-            background: linear-gradient(145deg, #073c49, #087c87);
-            color: #fff;
-        }
-        .intro-panel h1 { color: #fff; }
-        .intro-panel .intro { color: #d9edef; }
-        .intro-panel .notice { background: rgba(255,255,255,.12); color: #fff; }
+        body { margin: 0; min-height: 100vh; background: #eef5f5; color: #17333d; font-family: Arial, sans-serif; line-height: 1.5; }
+        header { padding: 18px clamp(20px, 5vw, 64px); background: #fff; border-bottom: 3px solid #00a7ad; box-shadow: 0 2px 10px rgba(23, 51, 61, .06); }
+        .brand { color: #073c49; font-size: 22px; font-weight: 800; }
+        main { max-width: 980px; margin: 0 auto; padding: 48px 20px; }
+        .card { overflow: hidden; background: #fff; border: 1px solid #dce7ea; border-radius: 16px; box-shadow: 0 16px 45px rgba(23, 51, 61, .12); }
+        .intro { padding: 30px 40px; background: linear-gradient(145deg, #073c49, #087c87); color: #fff; }
+        .intro h1 { margin: 0; color: #fff; }
+        .intro p { margin: 8px 0 0; color: #d9edef; }
+        .eyebrow { font-size: 13px; font-weight: bold; letter-spacing: .08em; text-transform: uppercase; }
+        .tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid #dce7ea; }
+        .tab-button { margin: 0; padding: 15px 12px; border: 0; border-right: 1px solid #dce7ea; border-radius: 0; background: #f7fafb; color: #17333d; cursor: pointer; font-weight: bold; }
+        .tab-button:last-child { border-right: 0; }
+        .tab-button.active { background: #087c87; color: #fff; }
         .form-panel { padding: 36px 40px; }
-        .notice { margin-top: 28px; }
-        .eyebrow {
-            margin: 0 0 8px;
-            color: #087c87;
-            font-size: 13px;
-            font-weight: bold;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-        }
-        h1 {
-            margin: 0;
-            color: #123b4a;
-            font-size: clamp(26px, 5vw, 34px);
-            line-height: 1.2;
-        }
-        .intro {
-            margin: 12px 0 28px;
-            color: #526971;
-        }
-        .notice, .message {
-            margin: 0 0 22px;
-            padding: 13px 15px;
-            border-radius: 6px;
-        }
-        .notice {
-            background: #eef7f8;
-            color: #35545d;
-            font-size: 14px;
-        }
-        .message {
-            background: #fff4e5;
-            color: #744a11;
-        }
-        label {
-            display: block;
-            margin: 18px 0 6px;
-            color: #203d46;
-            font-size: 14px;
-            font-weight: bold;
-        }
-        input, select, textarea {
-            width: 100%;
-            padding: 11px 12px;
-            border: 1px solid #b9cbd0;
-            border-radius: 6px;
-            background: #fff;
-            color: #17333d;
-            font: inherit;
-        }
-        input:focus, select:focus, textarea:focus {
-            border-color: #087c87;
-            outline: 3px solid rgba(8, 124, 135, 0.16);
-        }
-        .name-fields, .address-fields {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 0 16px;
-        }
-        textarea {
-            min-height: 112px;
-            resize: vertical;
-        }
-        button {
-            width: 100%;
-            margin-top: 26px;
-            padding: 13px 18px;
-            border: 0;
-            border-radius: 6px;
-            background: #087c87;
-            color: #fff;
-            cursor: pointer;
-            font: inherit;
-            font-weight: bold;
-        }
-        button:hover { background: #066771; }
-        button:focus-visible, a:focus-visible {
-            outline: 3px solid #f1b34c;
-            outline-offset: 3px;
-        }
-        a { color: #087c87; font-weight: bold; }
-        .footnote {
-            margin: 20px 0 0;
-            color: #657a80;
-            font-size: 13px;
-            text-align: center;
-        }
+        .fault-form[hidden] { display: none; }
+        .notice, .message { margin: 0 0 22px; padding: 13px 15px; border-radius: 6px; background: #eef7f8; color: #35545d; font-size: 14px; }
+        label { display: block; margin: 18px 0 6px; color: #203d46; font-size: 14px; font-weight: bold; }
+        input, select { width: 100%; padding: 11px 12px; border: 1px solid #b9cbd0; border-radius: 6px; background: #fff; color: #17333d; font: inherit; }
+        input:focus, select:focus { border-color: #087c87; outline: 3px solid rgba(8, 124, 135, .16); }
+        .name-fields, .address-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+        .address-picker { margin-top: 18px; }
+        .address-picker input { background: #fff; }
+        .address-map { height: 280px; margin-top: 12px; border-radius: 8px; overflow: hidden; border: 1px solid #b9cbd0; background: #dde8ea; }
+        .address-fields input[readonly] { background: #f3f6f7; }
+        button[type="submit"] { width: 100%; margin-top: 26px; padding: 13px 18px; border: 0; border-radius: 6px; background: #087c87; color: #fff; cursor: pointer; font: inherit; font-weight: bold; }
+        button[type="submit"]:hover { background: #066771; }
         @media (max-width: 720px) {
-            header { padding: 16px 20px; }
             main { padding: 24px 12px; }
-            .card { grid-template-columns: 1fr; }
-            .intro-panel, .form-panel { padding: 28px 22px; }
+            .intro, .form-panel { padding: 28px 22px; }
             .name-fields, .address-fields { grid-template-columns: 1fr; gap: 0; }
+            .address-map { height: 220px; }
+            .tab-button { font-size: 13px; }
         }
     </style>
 </head>
@@ -144,68 +45,25 @@
     <header><div class="brand">Watercare</div></header>
     <main>
         <section class="card">
-            <div class="intro-panel">
-                <p class="eyebrow" style="color:#8ee4e5">Water fault report</p>
+            <div class="intro">
+                <p class="eyebrow">Watercare fault reports</p>
                 <h1>Report a fault</h1>
-                <p class="intro">Tell us where the fault is and what you have noticed. We’ll use your details to follow up if we need more information.</p>
-                <p class="notice">For immediate danger, a burst main, or loss of essential supply, contact emergency services.</p>
+                <p>Choose the type of fault, then complete the questions that apply.</p>
             </div>
+            <div class="tabs" role="tablist" aria-label="Fault report type">
+                <button class="tab-button active" type="button" role="tab" aria-selected="true" aria-controls="water-form" data-form="water-form">Water</button>
+                <button class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="wastewater-form" data-form="wastewater-form">Wastewater</button>
+                <button class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="other-form" data-form="other-form">Other faults</button>
+            </div>
+
             <div class="form-panel">
+                <p class="notice">{% if error %}{{ error }}{% elif success %}Report {{ success }} was saved.{% else %}Complete every field so your report can be reviewed quickly.{% endif %}</p>
 
-            <p class="notice" id="form-notice">
-                Complete every field so your report can be reviewed quickly.
-            </p>
-
-            <form method="post" action="__API_URL__">
-                <div class="name-fields">
-                    <div>
-                        <label for="first_name">First name</label>
-                        <input id="first_name" name="first_name" maxlength="60" autocomplete="given-name" required>
-                    </div>
-                    <div>
-                        <label for="last_name">Last name</label>
-                        <input id="last_name" name="last_name" maxlength="60" autocomplete="family-name" required>
-                    </div>
-                </div>
-
-                <label for="phone_number">Best phone number</label>
-                <input id="phone_number" name="phone_number" type="tel" inputmode="numeric" pattern="[0-9]+" maxlength="30" autocomplete="tel" required title="Enter a phone number using numbers only">
-
-                <label for="email_address">Email address</label>
-                <input id="email_address" name="email_address" type="email" maxlength="254" autocomplete="email" required>
-
-                <div class="address-fields">
-                    <div>
-                        <label for="house_number">Fault house number</label>
-                        <input id="house_number" name="house_number" maxlength="20" autocomplete="address-line1" required>
-                    </div>
-                    <div>
-                        <label for="street_name">Fault street name</label>
-                        <input id="street_name" name="street_name" maxlength="120" autocomplete="address-line2" required>
-                    </div>
-                    <div>
-                        <label for="suburb">Fault suburb</label>
-                        <input id="suburb" name="suburb" maxlength="120" autocomplete="address-level2" required>
-                    </div>
-                    <div>
-                        <label for="postcode">Fault postcode</label>
-                        <input id="postcode" name="postcode" inputmode="numeric" pattern="[0-9]+" maxlength="10" autocomplete="postal-code" required>
-                    </div>
-                </div>
-
-                <label for="fault_type">Fault type</label>
-                <select id="fault_type" name="fault_type" required>
-                    <option value="">Choose a fault type</option>
-                    <option value="water">Water</option>
-                    <option value="wastewater">Wastewater</option>
-                    <option value="stormwater">Stormwater</option>
-                    <option value="reinstatement">Reinstatement</option>
-                    <option value="reimbursement">Reimbursement</option>
-                </select>
-
-                <div id="water_fault_question" hidden>
+                <form id="water-form" class="fault-form" method="post" action="__API_URL__">
+                    <input type="hidden" name="fault_type" value="water">
+                    <div data-report-details></div>
                     <label for="water_fault_type">What sort of water fault will our crew be dealing with?</label>
-                    <select id="water_fault_type" name="water_fault_type">
+                    <select id="water_fault_type" name="water_fault_type" required>
                         <option value="">Choose a water fault</option>
                         <option value="water-leak">Water leak</option>
                         <option value="no-water">No water</option>
@@ -213,445 +71,254 @@
                         <option value="discoloured-tainted-water">Discoloured/tainted water</option>
                         <option value="non-leak">Non-leak</option>
                     </select>
-                </div>
 
-                <div id="water_leak_questions" hidden>
-                    <label for="water_leak_location">Where is this leak coming from?</label>
-                    <select id="water_leak_location" name="water_leak_location">
-                        <option value="">Choose where the leak is coming from</option>
-                        <option value="meter-box-road">Between the water meter box and the road</option>
-                        <option value="inside-meter-box">Inside the water meter box</option>
-                        <option value="meter-box-house">Between the water meter box and the house</option>
-                    </select>
+                    <div id="water_leak_questions" hidden>
+                        <label for="water_leak_location">Where is this leak coming from?</label>
+                        <select id="water_leak_location" name="water_leak_location"><option value="">Choose an answer</option><option value="meter-box-road">Between the water meter box and the road</option><option value="inside-meter-box">Inside the water meter box</option><option value="meter-box-house">Between the water meter box and the house</option></select>
+                        <label for="water_leak_rate">How much water is currently leaking?</label>
+                        <select id="water_leak_rate" name="water_leak_rate"><option value="">Choose an answer</option><option value="half-kitchen-tap">Like a kitchen tap on half</option><option value="full-kitchen-tap">Like a kitchen tap on full</option><option value="garden-hose">Like a garden hose</option><option value="fire-hydrant">Like a fire hydrant</option></select>
+                        <label for="water_leak_access_issues">Are there any access issues, e.g. locked gates and/or dogs?</label>
+                        <select id="water_leak_access_issues" name="water_leak_access_issues"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="water_leak_property_damage">Is this leak causing any property damage?</label>
+                        <select id="water_leak_property_damage" name="water_leak_property_damage"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                    </div>
 
-                    <label for="water_leak_rate">How much water is currently leaking?</label>
-                    <select id="water_leak_rate" name="water_leak_rate">
-                        <option value="">Choose the amount of water leaking</option>
-                        <option value="half-kitchen-tap">Like a kitchen tap on half</option>
-                        <option value="full-kitchen-tap">Like a kitchen tap on full</option>
-                        <option value="garden-hose">Like a garden hose</option>
-                        <option value="fire-hydrant">Like a fire hydrant</option>
-                    </select>
+                    <div id="no_water_questions" hidden>
+                        <label for="all_taps_affected">Are all taps in the property affected?</label><select id="all_taps_affected" name="all_taps_affected"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="neighbours_affected">Do you know if your neighbours are also affected?</label><select id="neighbours_affected" name="neighbours_affected"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="water_meter_checked">Have you checked your water meter to see whether it has been turned off?</label><select id="water_meter_checked" name="water_meter_checked"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                    </div>
 
-                    <label for="water_leak_access_issues">Are there any access issues, e.g. locked gates and/or dogs?</label>
-                    <select id="water_leak_access_issues" name="water_leak_access_issues">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
+                    <div id="water_pressure_questions" hidden>
+                        <label for="pressure_all_taps_affected">Are all taps in the property affected?</label><select id="pressure_all_taps_affected" name="pressure_all_taps_affected"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="pressure_neighbours_affected">Do you know if your neighbours are also affected?</label><select id="pressure_neighbours_affected" name="pressure_neighbours_affected"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="pressure_water_meter_checked">Have you checked your water meter to see whether it has been turned off?</label><select id="pressure_water_meter_checked" name="pressure_water_meter_checked"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="pressure_still_usable">Can you still cook/clean/bathe with this level of pressure?</label><select id="pressure_still_usable" name="pressure_still_usable"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                    </div>
 
-                    <label for="water_leak_property_damage">Is this leak causing any property damage?</label>
-                    <select id="water_leak_property_damage" name="water_leak_property_damage">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-                </div>
+                    <div id="tainted_water_questions" hidden>
+                        <label for="tainted_all_taps_affected">Are all taps in the property affected?</label><select id="tainted_all_taps_affected" name="tainted_all_taps_affected"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="flush_test_conducted">Have you conducted a flush test?</label><select id="flush_test_conducted" name="flush_test_conducted"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                    </div>
 
-                <div id="no_water_questions" hidden>
-                    <label for="all_taps_affected">Are all taps in the property affected?</label>
-                    <select id="all_taps_affected" name="all_taps_affected">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
+                    <div id="non_leak_questions" hidden>
+                        <label for="non_leak_fault_type">What is the type of fault?</label>
+                        <select id="non_leak_fault_type" name="non_leak_fault_type"><option value="">Choose the type of fault</option><option value="faulty-water-meter-gate-valve">Faulty gate valve</option><option value="damaged-missing-meter-hydrant-lid">Damaged/missing lid</option><option value="missing-buried-asset">Missing/buried asset</option><option value="faulty-meter">Faulty meter</option><option value="illegal-connection">Illegal Connection</option><option value="illegal-hydrant-standpipe-use">Illegal hydrant/standpipe use</option><option value="graffiti">Graffiti</option><option value="tanker-filling-station-issue">Tanker filling station issue</option><option value="reinstatement">Reinstatement</option><option value="hydrant-marking">Hydrant marking</option></select>
+                        <label for="non_leak_safety_hazards">Is this fault causing any safety hazards or property damage?</label><select id="non_leak_safety_hazards" name="non_leak_safety_hazards"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                    </div>
+                    <button type="submit">Submit report</button>
+                </form>
 
-                    <label for="neighbours_affected">Do you know if your neighbours are also affected?</label>
-                    <select id="neighbours_affected" name="neighbours_affected">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
+                <form id="wastewater-form" class="fault-form" method="post" action="__API_URL__" hidden>
+                    <input type="hidden" name="fault_type" value="wastewater">
+                    <div data-report-details></div>
+                    <label for="wastewater_fault_type">What sort of wastewater fault will our crew be dealing with?</label>
+                    <select id="wastewater_fault_type" name="wastewater_fault_type" required><option value="">Choose a wastewater fault</option><option value="overflow">Overflow</option><option value="odour">Odour</option><option value="manhole">Manhole</option><option value="blockage">Blockage</option></select>
 
-                    <label for="water_meter_checked">Have you checked your water meter to see whether it has been turned off?</label>
-                    <select id="water_meter_checked" name="water_meter_checked">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-                </div>
+                    <div id="wastewater_overflow_questions" hidden>
+                        <label for="overflow_source">Where is the overflow coming from?</label><select id="overflow_source" name="overflow_source"><option value="">Choose an answer</option><option value="gully-trap">Gully trap - the drain next to the house</option><option value="manhole">Manhole</option></select>
+                        <label for="overflow_raw_sewage">Is there raw sewage overflowing?</label><select id="overflow_raw_sewage" name="overflow_raw_sewage"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="overflow_stormwater">Is it flowing to any stormwater drains/beaches/streams?</label><select id="overflow_stormwater" name="overflow_stormwater"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="overflow_access_issues">Are there any access issues, e.g. locked gates and/or dogs?</label><select id="overflow_access_issues" name="overflow_access_issues"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="overflow_internal_plumbing">Is your internal plumbing affected?</label><select id="overflow_internal_plumbing" name="overflow_internal_plumbing"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="overflow_plumber_contacted">Have you contacted a plumber/drainlayer?</label><select id="overflow_plumber_contacted" name="overflow_plumber_contacted"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="overflow_odour">Is there any odour to this overflow?</label><select id="overflow_odour" name="overflow_odour"><option value="">Choose an answer</option><option value="constant">Constant</option><option value="intermittent">Intermittent</option><option value="not-applicable">Not Applicable</option></select>
+                        <label for="overflow_property_damage">Is this causing any property damage?</label><select id="overflow_property_damage" name="overflow_property_damage"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                    </div>
 
-                <div id="water_pressure_questions" hidden>
-                    <label for="pressure_all_taps_affected">Are all taps in the property affected?</label>
-                    <select id="pressure_all_taps_affected" name="pressure_all_taps_affected">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
+                    <div id="wastewater_odour_questions" hidden>
+                        <label for="odour_source">Where is the odour originating from?</label><select id="odour_source" name="odour_source"><option value="">Choose an answer</option><option value="gully-trap">Gully trap - the drain next to the house</option><option value="manhole">Manhole</option><option value="another-location">Another location</option></select>
+                        <label for="odour_access_issues">Are there any access issues, e.g. locked gates and/or dogs?</label><select id="odour_access_issues" name="odour_access_issues"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="odour_frequency">Is the odour intermittent or constant?</label><select id="odour_frequency" name="odour_frequency"><option value="">Choose an answer</option><option value="intermittent">Intermittent</option><option value="constant">Constant</option></select>
+                    </div>
 
-                    <label for="pressure_neighbours_affected">Do you know if your neighbours are also affected?</label>
-                    <select id="pressure_neighbours_affected" name="pressure_neighbours_affected">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
+                    <div id="wastewater_manhole_questions" hidden>
+                        <label for="manhole_open">Is the manhole currently open?</label><select id="manhole_open" name="manhole_open"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="manhole_haunching_cracked">Is the concrete (haunching) around the manhole cracked?</label><select id="manhole_haunching_cracked" name="manhole_haunching_cracked"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                    </div>
 
-                    <label for="pressure_water_meter_checked">Have you checked your water meter to see whether it has been turned off?</label>
-                    <select id="pressure_water_meter_checked" name="pressure_water_meter_checked">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
+                    <div id="wastewater_blockage_questions" hidden>
+                        <label for="blockage_effect">Is this blockage causing any overflow or odour?</label><select id="blockage_effect" name="blockage_effect"><option value="">Choose an answer</option><option value="overflow">Overflow</option><option value="odour">Odour</option></select>
+                        <label for="blockage_plumber_visited">Has a plumber/drainlayer been out to investigate?</label><select id="blockage_plumber_visited" name="blockage_plumber_visited"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="blockage_cctv">Has the blockage been recorded with CCTV? If yes, email this to faults@water.co.nz</label><select id="blockage_cctv" name="blockage_cctv"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                        <label for="blockage_internal_plumbing">Is this blockage causing any internal plumbing issues?</label><select id="blockage_internal_plumbing" name="blockage_internal_plumbing"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option></select>
+                    </div>
+                    <button type="submit">Submit report</button>
+                </form>
 
-                    <label for="pressure_still_usable">Can you still cook/clean/bathe with this level of pressure?</label>
-                    <select id="pressure_still_usable" name="pressure_still_usable">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-                </div>
-
-                <div id="tainted_water_questions" hidden>
-                    <label for="tainted_all_taps_affected">Are all taps in the property affected?</label>
-                    <select id="tainted_all_taps_affected" name="tainted_all_taps_affected">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-
-                    <label for="flush_test_conducted">Have you conducted a flush test?</label>
-                    <select id="flush_test_conducted" name="flush_test_conducted">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-                </div>
-
-                <div id="non_leak_questions" hidden>
-                    <label for="non_leak_fault_type">What is the type of fault?</label>
-                    <select id="non_leak_fault_type" name="non_leak_fault_type">
-                        <option value="">Choose the type of fault</option>
-                        <option value="faulty-water-meter-gate-valve">Faulty water meter gate valve</option>
-                        <option value="damaged-missing-meter-hydrant-lid">Damaged/missing meter/hydrant lid</option>
-                        <option value="faulty-meter">Faulty meter</option>
-                        <option value="missing-buried-asset">Missing/buried asset</option>
-                        <option value="illegal-connection">Illegal Connection</option>
-                        <option value="illegal-hydrant-standpipe-use">Illegal hydrant/standpipe use</option>
-                        <option value="graffiti">Graffiti</option>
-                        <option value="tanker-filling-station-issue">Tanker filling station issue</option>
-                        <option value="reinstatement">Reinstatement</option>
-                        <option value="hydrant-marking">Hydrant marking</option>
-                    </select>
-
-                    <label for="non_leak_safety_hazard">Is this fault causing any safety hazards or property damage?</label>
-                    <select id="non_leak_safety_hazard" name="non_leak_safety_hazard">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-                </div>
-
-                <div id="wastewater_fault_question" hidden>
-                    <label for="wastewater_fault_type">What sort of wastewater fault will our crew be dealing with</label>
-                    <select id="wastewater_fault_type" name="wastewater_fault_type">
-                        <option value="">Choose a wastewater fault</option>
-                        <option value="overflow">Overflow</option>
-                        <option value="odour">Odour</option>
-                        <option value="manhole">Manhole</option>
-                        <option value="blockage">Blockage</option>
-                    </select>
-                </div>
-
-                <div id="wastewater_overflow_questions" hidden>
-                    <label for="overflow_source">Where is the overflow coming from?</label>
-                    <select id="overflow_source" name="overflow_source">
-                        <option value="">Choose where the overflow is coming from</option>
-                        <option value="gully-trap">Gully trap - the drain next to the house</option>
-                        <option value="manhole">Manhole</option>
-                    </select>
-
-                    <label for="overflow_raw_sewage">Is there raw sewage overflowing?</label>
-                    <select id="overflow_raw_sewage" name="overflow_raw_sewage">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-
-                    <label for="overflow_stormwater">Is it flowing to any stormwater drains/beaches/streams?</label>
-                    <select id="overflow_stormwater" name="overflow_stormwater">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-
-                    <label for="overflow_access_issues">Are there any access issues, e.g. locked gates and/or dogs?</label>
-                    <select id="overflow_access_issues" name="overflow_access_issues">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-
-                    <label for="overflow_internal_plumbing">Is your internal plumbing affected?</label>
-                    <select id="overflow_internal_plumbing" name="overflow_internal_plumbing">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-
-                    <label for="overflow_plumber_contacted">Have you contacted a plumber/drainlayer?</label>
-                    <select id="overflow_plumber_contacted" name="overflow_plumber_contacted">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-
-                    <label for="overflow_odour">Is there any odour to this overflow?</label>
-                    <select id="overflow_odour" name="overflow_odour">
-                        <option value="">Choose an answer</option>
-                        <option value="constant">Constant</option>
-                        <option value="intermittent">Intermittent</option>
-                        <option value="not-applicable">Not Applicable</option>
-                    </select>
-
-                    <label for="overflow_property_damage">Is this causing any property damage?</label>
-                    <select id="overflow_property_damage" name="overflow_property_damage">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-                </div>
-
-                <div id="wastewater_odour_questions" hidden>
-                    <label for="odour_source">Where is the odour originating from?</label>
-                    <select id="odour_source" name="odour_source">
-                        <option value="">Choose where the odour is originating from</option>
-                        <option value="gully-trap">Gully trap - the drain next to the house</option>
-                        <option value="manhole">Manhole</option>
-                        <option value="another-location">Another location</option>
-                    </select>
-
-                    <label for="odour_access_issues">Are there any access issues, e.g. locked gates and/or dogs?</label>
-                    <select id="odour_access_issues" name="odour_access_issues">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-
-                    <label for="odour_frequency">Is the odour intermittent or constant?</label>
-                    <select id="odour_frequency" name="odour_frequency">
-                        <option value="">Choose an answer</option>
-                        <option value="intermittent">Intermittent</option>
-                        <option value="constant">Constant</option>
-                    </select>
-                </div>
-
-                <div id="wastewater_manhole_questions" hidden>
-                    <label for="manhole_open">Is the manhole currently open?</label>
-                    <select id="manhole_open" name="manhole_open">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-
-                    <label for="manhole_haunching_cracked">Is the concrete (haunching) around the manhole cracked?</label>
-                    <select id="manhole_haunching_cracked" name="manhole_haunching_cracked">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-                </div>
-
-                <div id="wastewater_blockage_questions" hidden>
-                    <label for="blockage_effect">Is this blockage causing any overflow or odour?</label>
-                    <select id="blockage_effect" name="blockage_effect">
-                        <option value="">Choose an answer</option>
-                        <option value="overflow">Overflow</option>
-                        <option value="odour">Odour</option>
-                    </select>
-
-                    <label for="blockage_plumber_visited">Has a plumber/drainlayer been out to investigate?</label>
-                    <select id="blockage_plumber_visited" name="blockage_plumber_visited">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-
-                    <label for="blockage_cctv">Has the blockage been recorded with CCTV? If yes, email this to faults@water.co.nz</label>
-                    <select id="blockage_cctv" name="blockage_cctv">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-
-                    <label for="blockage_internal_plumbing">Is this blockage causing any internal plumbing issues?</label>
-                    <select id="blockage_internal_plumbing" name="blockage_internal_plumbing">
-                        <option value="">Choose an answer</option>
-                        <option value="yes">Yes</option>
-                        <option value="no">No</option>
-                    </select>
-                </div>
-
-                <button type="submit">Submit report</button>
-            </form>
+                <form id="other-form" class="fault-form" method="post" action="__API_URL__" hidden>
+                    <div data-report-details></div>
+                    <label for="other_fault_type">Fault type</label>
+                    <select id="other_fault_type" name="fault_type" required><option value="">Choose a fault type</option><option value="stormwater">Stormwater</option><option value="reinstatement">Reinstatement</option><option value="reimbursement">Reimbursement</option></select>
+                    <button type="submit">Submit report</button>
+                </form>
             </div>
         </section>
-        <p class="footnote">Please provide contact details in case more information is needed.</p>
     </main>
+
+    <template id="report-details-template">
+        <div class="name-fields">
+            <div><label>First name</label><input name="first_name" maxlength="60" autocomplete="given-name" required></div>
+            <div><label>Last name</label><input name="last_name" maxlength="60" autocomplete="family-name" required></div>
+        </div>
+        <label>Best phone number</label><input name="phone_number" type="tel" inputmode="numeric" pattern="[0-9]+" maxlength="30" autocomplete="tel" required title="Enter a phone number using numbers only">
+        <label>Email address</label><input name="email_address" type="email" maxlength="254" autocomplete="email" required>
+        <div class="address-picker">
+            <label>Find the fault address</label>
+            <input class="address-search" type="text" autocomplete="off" placeholder="Search for an address in Auckland" aria-label="Search for the fault address">
+            <div class="address-map" aria-label="Fault location map"></div>
+        </div>
+        <div class="address-fields">
+            <div><label>Fault house number</label><input name="house_number" maxlength="20" required readonly></div>
+            <div><label>Fault street name</label><input name="street_name" maxlength="120" required readonly></div>
+            <div><label>Fault suburb</label><input name="suburb" maxlength="120" required readonly></div>
+            <div><label>Fault postcode</label><input name="postcode" inputmode="numeric" pattern="[0-9]+" maxlength="10" required readonly></div>
+        </div>
+        <input class="formatted-address" name="formatted_address" type="hidden">
+        <input class="address-latitude" name="address_latitude" type="hidden">
+        <input class="address-longitude" name="address_longitude" type="hidden">
+    </template>
+
     <script>
-        const reportForm = document.querySelector('form');
-        const faultType = document.querySelector('#fault_type');
-        const waterFaultQuestion = document.querySelector('#water_fault_question');
-        const waterFaultType = document.querySelector('#water_fault_type');
-        const waterLeakQuestions = document.querySelector('#water_leak_questions');
-        const waterLeakDetails = waterLeakQuestions.querySelectorAll('select');
-        const noWaterQuestions = document.querySelector('#no_water_questions');
-        const noWaterDetails = noWaterQuestions.querySelectorAll('select');
-        const waterPressureQuestions = document.querySelector('#water_pressure_questions');
-        const waterPressureDetails = waterPressureQuestions.querySelectorAll('select');
-        const taintedWaterQuestions = document.querySelector('#tainted_water_questions');
-        const taintedWaterDetails = taintedWaterQuestions.querySelectorAll('select');
-        const nonLeakQuestions = document.querySelector('#non_leak_questions');
-        const nonLeakDetails = nonLeakQuestions.querySelectorAll('select');
-        const wastewaterFaultQuestion = document.querySelector('#wastewater_fault_question');
-        const wastewaterFaultType = document.querySelector('#wastewater_fault_type');
-        const wastewaterOverflowQuestions = document.querySelector('#wastewater_overflow_questions');
-        const wastewaterOverflowDetails = wastewaterOverflowQuestions.querySelectorAll('select');
-        const wastewaterOdourQuestions = document.querySelector('#wastewater_odour_questions');
-        const wastewaterOdourDetails = wastewaterOdourQuestions.querySelectorAll('select');
-        const wastewaterManholeQuestions = document.querySelector('#wastewater_manhole_questions');
-        const wastewaterManholeDetails = wastewaterManholeQuestions.querySelectorAll('select');
-        const wastewaterBlockageQuestions = document.querySelector('#wastewater_blockage_questions');
-        const wastewaterBlockageDetails = wastewaterBlockageQuestions.querySelectorAll('select');
+        const detailsTemplate = document.querySelector('#report-details-template');
+        document.querySelectorAll('[data-report-details]').forEach((placeholder) => {
+            placeholder.replaceWith(detailsTemplate.content.cloneNode(true));
+        });
 
-        function updateConditionalQuestions() {
-            const isWaterFault = faultType.value === 'water';
-            waterFaultQuestion.hidden = !isWaterFault;
-            waterFaultType.required = isWaterFault;
+        const googleMapsApiKey = '__GOOGLE_MAPS_API_KEY__';
 
-            if (!isWaterFault) {
-                waterFaultType.value = '';
-            }
+        function initializeAddressPickers() {
+            if (!window.google || !googleMapsApiKey || googleMapsApiKey.startsWith('__')) return;
 
-            const isWastewaterFault = faultType.value === 'wastewater';
-            wastewaterFaultQuestion.hidden = !isWastewaterFault;
-            wastewaterFaultType.required = isWastewaterFault;
+            document.querySelectorAll('.fault-form').forEach((form) => {
+                const searchInput = form.querySelector('.address-search');
+                const mapElement = form.querySelector('.address-map');
+                if (!searchInput || !mapElement || searchInput.dataset.mapsReady === 'true') return;
 
-            if (!isWastewaterFault) {
-                wastewaterFaultType.value = '';
-            }
+                const map = new google.maps.Map(mapElement, {
+                    center: { lat: -36.8485, lng: 174.7633 },
+                    zoom: 11,
+                    mapTypeControl: false
+                });
+                const marker = new google.maps.Marker({ map, visible: false });
+                const autocomplete = new google.maps.places.Autocomplete(searchInput, {
+                    componentRestrictions: { country: 'nz' },
+                    fields: ['address_components', 'formatted_address', 'geometry', 'name']
+                });
+                autocomplete.setFields(['address_components', 'formatted_address', 'geometry']);
 
-            updateWaterFaultQuestions();
-            updateWastewaterFaultQuestions();
-        }
+                autocomplete.addListener('place_changed', () => {
+                    const place = autocomplete.getPlace();
+                    if (!place.geometry || !place.address_components) return;
 
-        function updateWaterFaultQuestions() {
-            const showWaterLeakQuestions = faultType.value === 'water' && waterFaultType.value === 'water-leak';
-            waterLeakQuestions.hidden = !showWaterLeakQuestions;
+                    const components = Object.fromEntries(place.address_components.map((component) => [
+                        component.types[0],
+                        component.long_name
+                    ]));
+                    form.querySelector('[name="house_number"]').value = components.street_number || '';
+                    form.querySelector('[name="street_name"]').value = components.route || '';
+                    form.querySelector('[name="suburb"]').value =
+                        components.sublocality_level_1 || components.locality || '';
+                    form.querySelector('[name="postcode"]').value = components.postal_code || '';
+                    form.querySelector('.formatted-address').value = place.formatted_address || '';
+                    form.querySelector('.address-latitude').value = place.geometry.location.lat();
+                    form.querySelector('.address-longitude').value = place.geometry.location.lng();
 
-            waterLeakDetails.forEach((select) => {
-                select.required = showWaterLeakQuestions;
-
-                if (!showWaterLeakQuestions) {
-                    select.value = '';
-                }
-            });
-
-            const showNoWaterQuestions = faultType.value === 'water' && waterFaultType.value === 'no-water';
-            noWaterQuestions.hidden = !showNoWaterQuestions;
-
-            noWaterDetails.forEach((select) => {
-                select.required = showNoWaterQuestions;
-
-                if (!showNoWaterQuestions) {
-                    select.value = '';
-                }
-            });
-
-            const showWaterPressureQuestions = faultType.value === 'water' && waterFaultType.value === 'water-pressure';
-            waterPressureQuestions.hidden = !showWaterPressureQuestions;
-
-            waterPressureDetails.forEach((select) => {
-                select.required = showWaterPressureQuestions;
-
-                if (!showWaterPressureQuestions) {
-                    select.value = '';
-                }
-            });
-
-            const showTaintedWaterQuestions = faultType.value === 'water' && waterFaultType.value === 'discoloured-tainted-water';
-            taintedWaterQuestions.hidden = !showTaintedWaterQuestions;
-
-            taintedWaterDetails.forEach((select) => {
-                select.required = showTaintedWaterQuestions;
-
-                if (!showTaintedWaterQuestions) {
-                    select.value = '';
-                }
-            });
-
-            const showNonLeakQuestions = faultType.value === 'water' && waterFaultType.value === 'non-leak';
-            nonLeakQuestions.hidden = !showNonLeakQuestions;
-
-            nonLeakDetails.forEach((select) => {
-                select.required = showNonLeakQuestions;
-
-                if (!showNonLeakQuestions) {
-                    select.value = '';
-                }
+                    map.setCenter(place.geometry.location);
+                    map.setZoom(17);
+                    marker.setPosition(place.geometry.location);
+                    marker.setVisible(true);
+                });
+                searchInput.dataset.mapsReady = 'true';
             });
         }
 
-        function updateWastewaterFaultQuestions() {
-            const showOverflowQuestions = faultType.value === 'wastewater' && wastewaterFaultType.value === 'overflow';
-            wastewaterOverflowQuestions.hidden = !showOverflowQuestions;
-
-            wastewaterOverflowDetails.forEach((select) => {
-                select.required = showOverflowQuestions;
-
-                if (!showOverflowQuestions) {
-                    select.value = '';
-                }
+        if (googleMapsApiKey && !googleMapsApiKey.startsWith('__')) {
+            const mapsScript = document.createElement('script');
+            mapsScript.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(googleMapsApiKey)}&libraries=places&callback=initializeAddressPickers`;
+            mapsScript.async = true;
+            window.initializeAddressPickers = initializeAddressPickers;
+            document.head.appendChild(mapsScript);
+        } else {
+            document.querySelectorAll('.address-search').forEach((input) => {
+                input.placeholder = 'Google Maps is not configured yet';
+                input.disabled = true;
             });
-
-            const showOdourQuestions = faultType.value === 'wastewater' && wastewaterFaultType.value === 'odour';
-            wastewaterOdourQuestions.hidden = !showOdourQuestions;
-
-            wastewaterOdourDetails.forEach((select) => {
-                select.required = showOdourQuestions;
-
-                if (!showOdourQuestions) {
-                    select.value = '';
-                }
-            });
-
-            const showManholeQuestions = faultType.value === 'wastewater' && wastewaterFaultType.value === 'manhole';
-            wastewaterManholeQuestions.hidden = !showManholeQuestions;
-
-            wastewaterManholeDetails.forEach((select) => {
-                select.required = showManholeQuestions;
-
-                if (!showManholeQuestions) {
-                    select.value = '';
-                }
-            });
-
-            const showBlockageQuestions = faultType.value === 'wastewater' && wastewaterFaultType.value === 'blockage';
-            wastewaterBlockageQuestions.hidden = !showBlockageQuestions;
-
-            wastewaterBlockageDetails.forEach((select) => {
-                select.required = showBlockageQuestions;
-
-                if (!showBlockageQuestions) {
-                    select.value = '';
-                }
+            document.querySelectorAll('.address-fields input[readonly]').forEach((input) => {
+                input.readOnly = false;
             });
         }
 
-        faultType.addEventListener('change', updateConditionalQuestions);
-        waterFaultType.addEventListener('change', updateWaterFaultQuestions);
-        wastewaterFaultType.addEventListener('change', updateWastewaterFaultQuestions);
+        document.querySelectorAll('.tab-button').forEach((button) => {
+            button.addEventListener('click', () => {
+                document.querySelectorAll('.tab-button').forEach((item) => {
+                    item.classList.toggle('active', item === button);
+                    item.setAttribute('aria-selected', item === button ? 'true' : 'false');
+                });
+                document.querySelectorAll('.fault-form').forEach((form) => {
+                    form.hidden = form.id !== button.dataset.form;
+                });
+            });
+        });
 
-        reportForm.addEventListener('submit', (event) => {
+        function updateSection(select, mappings) {
+            Object.entries(mappings).forEach(([value, section]) => {
+                const details = section.querySelectorAll('select');
+                const active = select.value === value;
+                section.hidden = !active;
+                details.forEach((item) => {
+                    item.required = active;
+                    if (!active) item.value = '';
+                });
+            });
+        }
+
+        const waterType = document.querySelector('#water_fault_type');
+        waterType.addEventListener('change', () => updateSection(waterType, {
+            'water-leak': document.querySelector('#water_leak_questions'),
+            'no-water': document.querySelector('#no_water_questions'),
+            'water-pressure': document.querySelector('#water_pressure_questions'),
+            'discoloured-tainted-water': document.querySelector('#tainted_water_questions'),
+            'non-leak': document.querySelector('#non_leak_questions')
+        }));
+
+        const wastewaterType = document.querySelector('#wastewater_fault_type');
+        wastewaterType.addEventListener('change', () => updateSection(wastewaterType, {
+            'overflow': document.querySelector('#wastewater_overflow_questions'),
+            'odour': document.querySelector('#wastewater_odour_questions'),
+            'manhole': document.querySelector('#wastewater_manhole_questions'),
+            'blockage': document.querySelector('#wastewater_blockage_questions')
+        }));
+
+        document.querySelector('#other-form').addEventListener('submit', (event) => {
             const messages = {
                 stormwater: 'For stormwater issues, call Auckland Council on 09 301 0101 (available 24/7)',
                 reinstatement: 'Please email faults@water.co.nz with the following information:\n- Service Request number\n- Address\n- Your contact details and concerns\n- Any photos, if available',
                 reimbursement: 'Please email faults@water.co.nz with the following information:\n- Paid invoice from your service provider\n- Bank account number and name (for quick processing)\n- Watercare account number\n- Service Request number, or a detailed explanation of the fault'
             };
-            const message = messages[reportForm.elements.fault_type.value];
-
+            const message = messages[event.currentTarget.elements.fault_type.value];
             if (message) {
                 event.preventDefault();
                 window.alert(message);
+            }
+        });
+
+        document.querySelector('#water-form').addEventListener('submit', (event) => {
+            if (waterType.value !== 'non-leak') return;
+
+            const emailRoutedJobTypes = [
+                'faulty-meter',
+                'illegal-connection',
+                'illegal-hydrant-standpipe-use',
+                'graffiti',
+                'tanker-filling-station-issue',
+                'reinstatement',
+                'hydrant-marking'
+            ];
+
+            if (emailRoutedJobTypes.includes(document.querySelector('#non_leak_fault_type').value)) {
+                event.preventDefault();
+                window.alert('Please email us at faults@water.co.nz with your contact details and as much detail about this fault as possible.');
             }
         });
     </script>
