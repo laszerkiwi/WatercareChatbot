@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="/favicon.ico">
     <title>Report a Watercare Fault</title>
     <style>
         * { box-sizing: border-box; }
@@ -30,6 +31,7 @@
         .address-picker { margin-top: 18px; }
         .address-picker input,
         .address-picker gmp-place-autocomplete { background: #fff; width: 100%; }
+        .address-picker-message { display: block; margin-top: 8px; color: #b42318; font-size: 14px; }
         .address-map { height: 280px; margin-top: 12px; border-radius: 8px; overflow: hidden; border: 1px solid #b9cbd0; background: #dde8ea; }
         .address-fields input[readonly] { background: #f3f6f7; }
         button[type="submit"] { width: 100%; margin-top: 26px; padding: 13px 18px; border: 0; border-radius: 6px; background: #087c87; color: #fff; cursor: pointer; font: inherit; font-weight: bold; }
@@ -173,6 +175,14 @@
         </div>
         <label>Best phone number</label><input name="phone_number" type="tel" inputmode="numeric" pattern="[0-9]+" maxlength="30" autocomplete="tel" required title="Enter a phone number using numbers only">
         <label>Email address</label><input name="email_address" type="email" maxlength="254" autocomplete="email" required>
+        <label>Relationship to property</label>
+        <select name="relationship_to_property" required>
+            <option value="">Choose a relationship</option>
+            <option value="owner">Owner</option>
+            <option value="tenant">Tenant</option>
+            <option value="property-manager">Property manager</option>
+            <option value="passerby">Passerby</option>
+        </select>
         <div class="address-picker">
             <label>Find the fault address</label>
             <input class="address-search" type="text" autocomplete="off" placeholder="Search for an address in Auckland" aria-label="Search for the fault address">
@@ -197,10 +207,33 @@
 
         const googleMapsApiKey = '__GOOGLE_MAPS_API_KEY__';
 
+        function enableManualAddresses() {
+            document.querySelectorAll('.address-picker').forEach((picker) => {
+                let message = picker.querySelector('.address-picker-message');
+                if (!message) {
+                    message = document.createElement('span');
+                    message.className = 'address-picker-message';
+                    picker.appendChild(message);
+                }
+                message.textContent = 'Address search is temporarily unavailable. Please enter the address below.';
+            });
+            document.querySelectorAll('.address-fields input[readonly]').forEach((input) => {
+                input.readOnly = false;
+            });
+        }
+
+        window.gm_authFailure = enableManualAddresses;
+
         async function initializeAddressPickers() {
             if (!window.google || !googleMapsApiKey || googleMapsApiKey.startsWith('__')) return;
 
-            const { PlaceAutocompleteElement } = await google.maps.importLibrary('places');
+            let PlaceAutocompleteElement;
+            try {
+                ({ PlaceAutocompleteElement } = await google.maps.importLibrary('places'));
+            } catch (error) {
+                enableManualAddresses();
+                return;
+            }
 
             document.querySelectorAll('.fault-form').forEach((form) => {
                 const searchInput = form.querySelector('.address-search');
@@ -224,6 +257,9 @@
                 autocomplete.placeholder = 'Search for an address in Auckland';
                 autocomplete.setAttribute('aria-label', 'Search for the fault address');
                 searchInput.replaceWith(autocomplete);
+
+                autocomplete.addEventListener('gmp-error', enableManualAddresses);
+                autocomplete.addEventListener('gmp-requesterror', enableManualAddresses);
 
                 autocomplete.addEventListener('gmp-select', async ({ placePrediction }) => {
                     const place = placePrediction.toPlace();
@@ -258,6 +294,7 @@
             const mapsScript = document.createElement('script');
             mapsScript.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(googleMapsApiKey)}&libraries=places&callback=initializeAddressPickers`;
             mapsScript.async = true;
+            mapsScript.onerror = enableManualAddresses;
             window.initializeAddressPickers = initializeAddressPickers;
             document.head.appendChild(mapsScript);
         } else {

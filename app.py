@@ -10,7 +10,7 @@ from flask import Flask, jsonify, render_template, request
 
 # Store the form fields that every report must include.
 BASE_FIELDS = [
-    "first_name", "last_name", "phone_number", "email_address",
+    "first_name", "last_name", "phone_number", "email_address", "relationship_to_property",
     "house_number", "street_name", "suburb", "postcode", "fault_type",
 ]
 
@@ -38,6 +38,7 @@ CONDITIONAL_FIELDS = [
 # Combine all form fields and list the allowed main fault types.
 FIELDS = BASE_FIELDS + CONDITIONAL_FIELDS
 FAULT_TYPES = {"water", "wastewater", "stormwater", "reinstatement", "reimbursement"}
+RELATIONSHIP_TYPES = {"owner", "tenant", "property-manager", "passerby"}
 
 # Identify the first extra question required for Water and Wastewater reports.
 FAULT_FIELDS = {
@@ -74,6 +75,7 @@ def required_fields_for(report):
 # Create a readable email containing only the questions answered by the customer.
 FIELD_LABELS = {
     "fault_type": "Fault type",
+    "relationship_to_property": "Relationship to property",
     "water_fault_type": "Water fault type",
     "wastewater_fault_type": "Wastewater fault type",
     "water_leak_location": "Where is this leak coming from?",
@@ -139,6 +141,10 @@ VALUE_LABELS = {
     "overflow": "Overflow",
     "odour": "Odour",
     "manhole": "Manhole",
+    "owner": "Owner",
+    "tenant": "Tenant",
+    "property-manager": "Property manager",
+    "passerby": "Passerby",
     "blockage": "Blockage",
     "gully-trap": "Gully trap - the drain next to the house",
     "another-location": "Another location",
@@ -245,6 +251,9 @@ def create_app(test_config=None):  # Make and set up the website.
         # Check that the main fault type is one of the allowed choices.
         if report["fault_type"] not in FAULT_TYPES:
             return render_template("chatbot.html", error="Choose a valid fault type."), 400
+
+        if report["relationship_to_property"] not in RELATIONSHIP_TYPES:
+            return render_template("chatbot.html", error="Choose a valid relationship to the property."), 400
 
         # Check that all questions needed for this fault have answers.
         required = required_fields_for(report)
