@@ -3,6 +3,7 @@ import os
 import re
 import time
 import logging
+import threading
 import boto3
 
 from flask import Flask, jsonify, render_template, request
@@ -213,6 +214,29 @@ def ensure_sqlite_schema(db):
 # Create and configure the Flask website.
 def create_app(test_config=None):  # Make and set up the website.
     app = Flask(__name__, template_folder=".")  # Tell Flask where this app and its HTML page are.
+    rate_limit_counts = {}
+    rate_limit_lock = threading.Lock()
+
+    def client_ip():
+        forwarded = request.headers.get("X-Forwarded-For", "")
+        return forwarded.split(",", 1)[0].strip() if forwarded else request.remote_addr or "unknown"
+
+    def is_rate_limited():
+        limit = int(os.getenv("RATE_LIMIT_REQUESTS", "20"))
+        window_seconds = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
+        now = time.time()
+        ip_address = client_ip()
+        with rate_limit_lock:
+            timestamps = [
+                timestamp for timestamp in rate_limit_counts.get(ip_address, [])
+                if now - timestamp < window_seconds
+            ]
+            if len(timestamps) >= limit:
+                rate_limit_counts[ip_address] = timestamps
+                return True
+            timestamps.append(now)
+            rate_limit_counts[ip_address] = timestamps
+        return False
 
     def allowed_origins():
         configured = os.getenv(
@@ -276,6 +300,16 @@ def create_app(test_config=None):  # Make and set up the website.
         if request.method == "GET":  # Check whether someone is just opening the page.
             return render_template("chatbot.html")  # Show the empty report form.
 
+        if is_rate_limited():
+            logging.warning(
+                '{"critical_event":"rate_limit_exceeded","event_type":"submission_abuse","client_ip":"%s"}',
+                client_ip(),
+            )
+            response = submission_error("Too many submissions. Please try again shortly.", 429)
+            if isinstance(response, tuple) and is_api_request():
+                response[0].headers["Retry-After"] = os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60")
+            return response
+
         # Copy each submitted answer into a report dictionary.
         report = {}  # Make an empty place to keep the report answers.
         for field in FIELDS:  # Look at each report field one at a time.
@@ -294,6 +328,11 @@ def create_app(test_config=None):  # Make and set up the website.
         # Check that all questions needed for this fault have answers.
         required = required_fields_for(report)
         if any(not report[field] for field in required):
+            logging.warning(
+                '{"critical_event":"missing_report_fields","event_type":"validation_failure","client_ip":"%s","fault_type":"%s"}',
+                client_ip(),
+                report["fault_type"],
+            )
             return submission_error("Please fill in all fields.")
 
         # Check that the phone number contains only digits.
@@ -307,7 +346,15 @@ def create_app(test_config=None):  # Make and set up the website.
         # Save the report in DynamoDB when the website is deployed.
         if reports_table is not None:
             report_id = f"WTR-{time.time_ns()}"
-            reports_table.put_item(Item={"report_id": report_id, **report})
+            try:
+                reports_table.put_item(Item={"report_id": report_id, **report})
+            except Exception as error:
+                logging.exception(
+                    '{"critical_event":"report_save_failed","event_type":"missing_report","report_id":"%s","client_ip":"%s"}',
+                    report_id,
+                    client_ip(),
+                )
+                return submission_error("The report could not be saved. Please try again.", 503)
         else:
             # Save the report in SQLite when running locally for tests.
             import sqlite3

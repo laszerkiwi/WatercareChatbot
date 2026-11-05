@@ -90,6 +90,8 @@ Resources:
           FAULT_EMAIL_RECIPIENT: shane.desouza@water.co.nz
           ALLOWED_WEB_ORIGIN: !Sub 'https://${WebsiteDistribution.DomainName}'
           ALLOWED_WEB_ORIGINS: !Sub 'https://${WebsiteDistribution.DomainName}'
+          RATE_LIMIT_REQUESTS: '20'
+          RATE_LIMIT_WINDOW_SECONDS: '60'
       Policies:
         - Statement:
             Effect: Allow

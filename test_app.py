@@ -2,6 +2,7 @@ from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
+import os
 from unittest.mock import patch
 from pathlib import Path
 
@@ -39,6 +40,19 @@ class FaultReportTests(unittest.TestCase):
         report = self.base_report(fields.pop("fault_type", "water"))
         report.update(fields)
         return self.client.post("/", data=report)
+
+    def test_submission_rate_limit_returns_429_and_retry_header(self):
+        with patch.dict(os.environ, {"RATE_LIMIT_REQUESTS": "2", "RATE_LIMIT_WINDOW_SECONDS": "60"}):
+            report = self.base_report("stormwater")
+            headers = {"X-Requested-With": "XMLHttpRequest", "X-Forwarded-For": "203.0.113.10"}
+            first = self.client.post("/", data=report, headers=headers)
+            second = self.client.post("/", data=report, headers=headers)
+            limited = self.client.post("/", data=report, headers=headers)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited.get_json()["success"], False)
+        self.assertEqual(limited.headers["Retry-After"], "60")
 
     def test_all_water_fault_types_are_saved(self):
         cases = {

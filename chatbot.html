@@ -35,6 +35,9 @@
         .address-map { height: 280px; margin-top: 12px; border-radius: 8px; overflow: hidden; border: 1px solid #b9cbd0; background: #dde8ea; }
         .address-fields input[readonly] { background: #f3f6f7; }
         button[type="submit"] { width: 100%; margin-top: 26px; padding: 13px 18px; border: 0; border-radius: 6px; background: #087c87; color: #fff; cursor: pointer; font: inherit; font-weight: bold; }
+        .field-feedback { min-height: 20px; margin-top: 4px; color: #b42318; font-size: 13px; }
+        input.field-invalid, select.field-invalid, textarea.field-invalid { border-color: #b42318; box-shadow: 0 0 0 1px #b42318; }
+        input.field-valid, select.field-valid, textarea.field-valid { border-color: #18794e; }
         button[type="submit"]:hover { background: #066771; }
         @media (max-width: 720px) {
             main { padding: 24px 12px; }
@@ -203,6 +206,26 @@
         const detailsTemplate = document.querySelector('#report-details-template');
         document.querySelectorAll('[data-report-details]').forEach((placeholder) => {
             placeholder.replaceWith(detailsTemplate.content.cloneNode(true));
+        });
+
+        document.querySelectorAll('.fault-form').forEach((form) => {
+            const validateField = (field) => {
+                if (!field.matches('input, select, textarea') || field.disabled || field.type === 'hidden') return;
+                let feedback = field.nextElementSibling;
+                if (!feedback || !feedback.classList.contains('field-feedback')) {
+                    feedback = document.createElement('div');
+                    feedback.className = 'field-feedback';
+                    field.insertAdjacentElement('afterend', feedback);
+                }
+                field.classList.toggle('field-invalid', field.required && !field.checkValidity());
+                field.classList.toggle('field-valid', field.required && field.checkValidity());
+                feedback.textContent = field.required && !field.checkValidity()
+                    ? (field.validationMessage || 'Please complete this field.')
+                    : '';
+            };
+            form.addEventListener('input', (event) => validateField(event.target));
+            form.addEventListener('change', (event) => validateField(event.target));
+            form.addEventListener('focusout', (event) => validateField(event.target));
         });
 
         const googleMapsApiKey = '__GOOGLE_MAPS_API_KEY__';
