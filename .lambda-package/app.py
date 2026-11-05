@@ -214,6 +214,39 @@ def ensure_sqlite_schema(db):
 def create_app(test_config=None):  # Make and set up the website.
     app = Flask(__name__, template_folder=".")  # Tell Flask where this app and its HTML page are.
 
+    def allowed_origins():
+        configured = os.getenv(
+            "ALLOWED_WEB_ORIGINS",
+            os.getenv("ALLOWED_WEB_ORIGIN", ""),
+        )
+        return {
+            origin.strip().rstrip("/")
+            for origin in configured.split(",")
+            if origin.strip()
+        }
+
+    def is_api_request():
+        return (
+            request.headers.get("X-Requested-With") == "XMLHttpRequest"
+            or "application/json" in request.headers.get("Accept", "").lower()
+        )
+
+    def submission_error(message, status_code=400):
+        if is_api_request():
+            return jsonify(error=message, success=False), status_code
+        return render_template("chatbot.html", error=message), status_code
+
+    @app.after_request
+    def add_cors_headers(response):
+        request_origin = request.headers.get("Origin", "").rstrip("/")
+        if request_origin and request_origin in allowed_origins():
+            response.headers["Access-Control-Allow-Origin"] = request_origin
+            response.headers["Vary"] = "Origin"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type, Accept, X-Requested-With"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            response.headers["Access-Control-Max-Age"] = "300"
+        return response
+
     # Use SQLite for local tests and DynamoDB for the deployed website.
     if test_config:
         app.config.update(test_config)
@@ -229,12 +262,15 @@ def create_app(test_config=None):  # Make and set up the website.
         reports_table = boto3.resource("dynamodb").Table(os.getenv("REPORTS_TABLE", "WatercareFaultReports"))
 
     # Handle requests to the website's main page.
-    @app.route("/", methods=["GET", "POST"])  # Show the form or receive a submitted report.
+    @app.route("/", methods=["GET", "POST", "OPTIONS"])  # Show the form or receive a submitted report.
     def index():  # Handle visits to the main page.
-        allowed_origin = os.getenv("ALLOWED_WEB_ORIGIN")
-        if allowed_origin and request.method == "POST" and request.headers.get("Origin"):
-            if request.headers["Origin"].rstrip("/") != allowed_origin.rstrip("/"):
-                return jsonify(error="Submission origin is not allowed."), 403
+        request_origin = request.headers.get("Origin", "").rstrip("/")
+        origins = allowed_origins()
+        if request_origin and request_origin not in origins:
+            return submission_error("Submission origin is not allowed.", 403)
+
+        if request.method == "OPTIONS":
+            return "", 204
 
         # Show the form when the customer opens the page.
         if request.method == "GET":  # Check whether someone is just opening the page.
@@ -246,27 +282,27 @@ def create_app(test_config=None):  # Make and set up the website.
             report[field] = request.form.get(field, "").strip()  # Read the answer and remove extra spaces.
 
         if len(report["fault_details"]) > 1000:
-            return render_template("chatbot.html", error="Fault details must be 1000 characters or fewer."), 400
+            return submission_error("Fault details must be 1000 characters or fewer.")
 
         # Check that the main fault type is one of the allowed choices.
         if report["fault_type"] not in FAULT_TYPES:
-            return render_template("chatbot.html", error="Choose a valid fault type."), 400
+            return submission_error("Choose a valid fault type.")
 
         if report["relationship_to_property"] not in RELATIONSHIP_TYPES:
-            return render_template("chatbot.html", error="Choose a valid relationship to the property."), 400
+            return submission_error("Choose a valid relationship to the property.")
 
         # Check that all questions needed for this fault have answers.
         required = required_fields_for(report)
         if any(not report[field] for field in required):
-            return render_template("chatbot.html", error="Please fill in all fields."), 400  # Show an error and keep the report.
+            return submission_error("Please fill in all fields.")
 
         # Check that the phone number contains only digits.
         if not re.fullmatch(r"[0-9]+", report["phone_number"]):
-            return render_template("chatbot.html", error="Enter a phone number using numbers only."), 400
+            return submission_error("Enter a phone number using numbers only.")
 
         # Check that the email address has a basic valid format.
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", report["email_address"]):
-            return render_template("chatbot.html", error="Enter a valid email address."), 400  # Show an email error and keep the report.
+            return submission_error("Enter a valid email address.")
 
         # Save the report in DynamoDB when the website is deployed.
         if reports_table is not None:
@@ -292,7 +328,7 @@ def create_app(test_config=None):  # Make and set up the website.
         except Exception:
             logging.exception("Unable to send fault report email for report %s", report_id)
 
-        if request.headers.get("Accept") == "application/json" or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        if is_api_request():
             return jsonify(success=True, report_id=report_id)
         return render_template("chatbot.html", success=report_id)  # Show the number for the saved report.
 

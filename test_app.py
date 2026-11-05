@@ -2,6 +2,7 @@ from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from app import create_app
@@ -140,6 +141,69 @@ class FaultReportTests(unittest.TestCase):
         response = self.client.post("/", data=report)
         self.assertEqual(response.status_code, 400)
         self.assertIn(b"1000 characters or fewer", response.data)
+
+    def test_allowed_origin_is_reflected_in_cors_headers(self):
+        with patch.dict(
+            "os.environ",
+            {"ALLOWED_WEB_ORIGINS": "https://app.example.com, https://mobile.example.com"},
+        ):
+            response = self.client.get(
+                "/",
+                headers={"Origin": "https://mobile.example.com"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers["Access-Control-Allow-Origin"],
+            "https://mobile.example.com",
+        )
+
+    def test_disallowed_origin_is_rejected(self):
+        with patch.dict(
+            "os.environ",
+            {"ALLOWED_WEB_ORIGINS": "https://app.example.com"},
+        ):
+            response = self.client.post(
+                "/",
+                headers={"Origin": "https://unknown.example.com"},
+                data=self.base_report(),
+            )
+        self.assertEqual(response.status_code, 403)
+
+    def test_options_preflight_is_supported(self):
+        with patch.dict(
+            "os.environ",
+            {"ALLOWED_WEB_ORIGINS": "https://mobile.example.com"},
+        ):
+            response = self.client.options(
+                "/",
+                headers={"Origin": "https://mobile.example.com"},
+            )
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(
+            response.headers["Access-Control-Allow-Origin"],
+            "https://mobile.example.com",
+        )
+
+    def test_api_validation_error_returns_json(self):
+        response = self.client.post(
+            "/",
+            headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"},
+            data={
+                **self.base_report(),
+                "email_address": "not-an-email",
+                "water_fault_type": "no-water",
+                "all_taps_affected": "yes",
+                "neighbours_affected": "yes",
+                "water_meter_checked": "yes",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.content_type, "application/json")
+        self.assertEqual(response.get_json(), {
+            "error": "Enter a valid email address.",
+            "success": False,
+        })
 
     def test_valid_report_is_saved_and_confirmation_is_explicit(self):
         response = self.client.post(

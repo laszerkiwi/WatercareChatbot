@@ -89,6 +89,7 @@ Resources:
           SES_ENABLED: 'true'
           FAULT_EMAIL_RECIPIENT: shane.desouza@water.co.nz
           ALLOWED_WEB_ORIGIN: !Sub 'https://${WebsiteDistribution.DomainName}'
+          ALLOWED_WEB_ORIGINS: !Sub 'https://${WebsiteDistribution.DomainName}'
       Policies:
         - Statement:
             Effect: Allow
