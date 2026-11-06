@@ -1,6 +1,11 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Watercare chatbot Flask service
+Description: Watercare chatbot AWS API service
+Parameters:
+  DashboardSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
 Globals:
   HttpApi:
     CorsConfiguration:
@@ -10,6 +15,7 @@ Globals:
         - Content-Type
         - Accept
         - X-Requested-With
+        - X-Dashboard-Token
       AllowMethods:
         - GET
         - POST
@@ -92,10 +98,16 @@ Resources:
           ALLOWED_WEB_ORIGINS: !Sub 'https://${WebsiteDistribution.DomainName}'
           RATE_LIMIT_REQUESTS: '20'
           RATE_LIMIT_WINDOW_SECONDS: '60'
+          DASHBOARD_SECRET: !Ref DashboardSecret
+          DASHBOARD_URL: !Sub 'https://${WebsiteDistribution.DomainName}'
       Policies:
         - Statement:
             Effect: Allow
             Action: dynamodb:PutItem
+            Resource: !GetAtt ReportsTable.Arn
+        - Statement:
+            Effect: Allow
+            Action: dynamodb:Scan
             Resource: !GetAtt ReportsTable.Arn
         - Statement:
             Effect: Allow
