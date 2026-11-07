@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fault reports dashboard</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { color-scheme: light; font-family: Arial, sans-serif; background: #eef5f5; color: #17333d; }
+    body { margin: 0; min-height: 100vh; }
+    header { padding: 18px clamp(20px, 5vw, 64px); background: #fff; border-bottom: 3px solid #00a7ad; box-shadow: 0 2px 10px rgba(23, 51, 61, .06); }
+    .brand { color: #073c49; font-size: 22px; font-weight: 800; }
+    main { max-width: 980px; margin: 0 auto; padding: 48px 20px; }
+    h1, h2 { margin-top: 0; color: #17333d; }
+    h1 { margin-bottom: 4px; }
+    .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
+    .card { overflow: hidden; background: #fff; border: 1px solid #dce7ea; border-radius: 16px; box-shadow: 0 16px 45px rgba(23, 51, 61, .12); padding: 18px; }
+    .metric { font-size: 34px; font-weight: bold; }
+    .fault-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+    .section-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .toolbar { display: flex; gap: 4px; margin-bottom: 12px; }
+    button { border: 1px solid #087c87; border-radius: 6px; background: white; color: #087c87; padding: 7px 10px; cursor: pointer; font: inherit; }
+    button.active { background: #087c87; color: white; }
+    svg.chart { width: 100%; height: 260px; overflow: visible; }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; }
+    .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px; background: var(--color); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; background: white; }
+    th, td { padding: 10px; border-bottom: 1px solid #dce5e7; text-align: left; white-space: nowrap; }
+    th { background: #eaf2f3; }
+    .error { color: #b42318; }
+    .login { position: fixed; inset: 0; display: grid; place-items: center; background: #eef5f5; z-index: 10; }
+    .login.hidden { display: none; }
+    .login-card { width: min(420px, calc(100% - 32px)); }
+    .login input { box-sizing: border-box; width: 100%; padding: 11px 12px; margin: 12px 0; border: 1px solid #b9cbd0; border-radius: 6px; font: inherit; }
+    .login input:focus { border-color: #087c87; outline: 3px solid rgba(8, 124, 135, .16); }
+    #dashboardLoginForm button { width: 100%; margin-top: 4px; padding: 13px 18px; border: 0; background: #087c87; color: #fff; font-weight: bold; }
+    @media (max-width: 720px) {
+      main { padding: 24px 12px; }
+      .section-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <section id="dashboardLogin" class="login">
+    <form class="card login-card" id="dashboardLoginForm">
+      <h2>Dashboard access</h2>
+      <label for="dashboardToken">Dashboard token</label>
+      <input id="dashboardToken" type="password" autocomplete="current-password" required>
+      <button type="submit">Open dashboard</button>
+      <p id="loginError" class="error" role="alert"></p>
+    </form>
+  </section>
+  <header><div class="brand">Watercare</div></header>
+  <main>
+    <section class="card dashboard-heading">
+      <h1>Fault reports dashboard</h1>
+      <div id="updated">Connecting...</div>
+    </section>
+    <section><div class="toolbar" data-range-for="summary"><button data-range="day">Day</button><button class="active" data-range="week">Week</button><button data-range="month">Month</button></div><div class="summary" id="summary"></div></section>
+    <h2>Fault types</h2>
+    <section class="fault-metrics" id="faultMetrics"></section>
+    <section class="section-grid">
+      <div class="card"><h2>Fault composition</h2><div class="toolbar" data-chart="pie"></div><div id="pieChart"></div></div>
+      <div class="card"><h2>Fault trend</h2><div class="toolbar" data-chart="line"></div><svg class="chart" id="lineChart"></svg><div class="legend" id="lineLegend"></div></div>
+      <div class="card"><h2>Fault types by volume</h2><div class="toolbar" data-chart="bar"></div><svg class="chart" id="barChart"></svg></div>
+    </section>
+    <section class="card">
+      <h2>Recent reports</h2>
+      <div class="table-wrap"><table><thead><tr><th>Report ID</th><th>First name</th><th>Last name</th><th>Email address</th><th>Phone number</th><th>Address</th><th>Fault type</th></tr></thead><tbody id="reportsBody"></tbody></table></div>
+    </section>
+    <div id="error" class="error" role="alert"></div>
+  </main>
+  <script>
+    const dashboardApiUrl = '__DASHBOARD_API_URL__';
+    const queryToken = new URLSearchParams(location.search).get('token') || '';
+    const placeholderTokens = ['', '[secure-dashboard-token]', 'YOUR_DASHBOARD_TOKEN'];
+    let token = sessionStorage.getItem('dashboardToken') || (placeholderTokens.includes(queryToken) ? '' : queryToken);
+    const colors = ['#087c87','#e69f00','#d55e00','#0072b2','#cc79a7','#009e73','#6f42c1'];
+    const labels = {'water':'Water','wastewater':'Wastewater','stormwater':'Stormwater','reinstatement':'Reinstatement','reimbursement':'Reimbursement'};
+    let reports = [], faultTypes = [], chartRanges = {pie:'week',line:'week',bar:'week'}, summaryRange = 'week';
+    let refreshTimer;
+    const toDate = value => new Date(value && value.includes('T') ? value : `${value || ''}T00:00:00Z`);
+    const startFor = range => new Date(Date.now() - ({day:1,week:7,month:30}[range] || 7) * 86400000);
+    const filtered = range => reports.filter(report => toDate(report.created_at) >= startFor(range));
+    function escapeHtml(value) {
+      const node = document.createElement('span'); node.textContent = value == null ? '' : value; return node.innerHTML;
+    }
+    function setupRanges() {
+      document.querySelectorAll('[data-chart], [data-range-for]').forEach(toolbar => toolbar.querySelectorAll('button').length || ['day','week','month'].forEach(range => {
+        const button = document.createElement('button'); button.dataset.range = range; button.textContent = range[0].toUpperCase() + range.slice(1);
+        if ((toolbar.dataset.chart && chartRanges[toolbar.dataset.chart] === range) || (toolbar.dataset.rangeFor && summaryRange === range)) button.className = 'active';
+        toolbar.appendChild(button);
+      }));
+      document.addEventListener('click', event => {
+        const button = event.target.closest('[data-range]');
+        if (!button) return;
+        const toolbar = button.parentElement;
+        toolbar.querySelectorAll('button').forEach(item => item.classList.remove('active')); button.classList.add('active');
+        if (toolbar.dataset.rangeFor === 'summary') summaryRange = button.dataset.range;
+        else chartRanges[toolbar.dataset.chart] = button.dataset.range;
+        render();
+      });
+    }
+    function renderSummary() {
+      const visible = filtered(summaryRange);
+      document.getElementById('summary').innerHTML = `<div class="card"><span class="metric">${visible.length}</span><br>Total faults (${summaryRange})</div>`;
+      const counts = Object.fromEntries(faultTypes.map(type => [type, visible.filter(report => report.fault_type === type).length]));
+      document.getElementById('faultMetrics').innerHTML = faultTypes.map(type => `<div class="card"><strong>${escapeHtml(labels[type] || type)}</strong><div class="metric">${counts[type]}</div><small>${summaryRange}</small></div>`).join('');
+    }
+    function svgNode(name, attrs = {}) {
+      const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+      Object.entries(attrs).forEach(([key,value]) => node.setAttribute(key, value)); return node;
+    }
+    function renderPie() {
+      const visible = filtered(chartRanges.pie), target = document.getElementById('pieChart');
+      const counts = faultTypes.map(type => visible.filter(report => report.fault_type === type).length);
+      const total = counts.reduce((a,b) => a+b, 0); let offset = 25; let segments = '';
+      if (!total) { target.innerHTML = '<p>No reports in this range.</p>'; return; }
+      counts.forEach((count,index) => {
+        const percent = count / total * 100;
+        segments += `<circle cx="50" cy="50" r="20" fill="none" stroke="${colors[index%colors.length]}" stroke-width="10" stroke-dasharray="${percent} ${100-percent}" stroke-dashoffset="${-offset}"/>`;
+        offset += percent;
+      });
+      target.innerHTML = `<svg viewBox="0 0 100 100" style="width:220px;height:220px;transform:rotate(-90deg)" aria-label="Fault composition">${segments}</svg>`;
+    }
+    function renderLine() {
+      const types = ['all', ...faultTypes], range = chartRanges.line, visible = filtered(range);
+      const days = range === 'day' ? 24 : range === 'week' ? 7 : 30;
+      const width = 600, height = 260, left = 30, bottom = 220;
+      const buckets = Array.from({length: days}, (_, i) => {
+        const cutoff = startFor(range).getTime() + i * (range === 'day' ? 3600000 : 86400000);
+        return {cutoff, count:0};
+      });
+      const svg = document.getElementById('lineChart'); svg.innerHTML = '';
+      svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      const series = types.map((type,index) => {
+        const values = buckets.map((bucket,i) => {
+          const end = i === buckets.length-1 ? Date.now() : buckets[i+1].cutoff;
+          return visible.filter(report => type === 'all' || report.fault_type === type).filter(report => {
+            const time = toDate(report.created_at).getTime(); return time >= bucket.cutoff && time < end;
+          }).length;
+        });
+        return {type, values};
+      });
+      const max = Math.max(1, ...series.flatMap(item => item.values));
+      series.forEach((item,index) => {
+        const points = item.values.map((value,i) => `${left+i*(550/(days-1))},${bottom-value/max*180}`).join(' ');
+        svg.appendChild(svgNode('polyline',{points,fill:'none',stroke:index ? colors[(index-1)%colors.length] : '#17333a','stroke-width':index ? 2 : 3}));
+      });
+      document.getElementById('lineLegend').innerHTML = series.map((item,index) => `<span style="--color:${index ? colors[(index-1)%colors.length] : '#17333a'}">${item.type === 'all' ? 'Overall' : escapeHtml(labels[item.type] || item.type)}</span>`).join('');
+    }
+    function renderBars() {
+      const visible = filtered(chartRanges.bar), svg = document.getElementById('barChart');
+      svg.innerHTML = ''; svg.setAttribute('viewBox','0 0 600 260');
+      const counts = faultTypes.map(type => visible.filter(report => report.fault_type === type).length);
+      const max = Math.max(1,...counts), gap = 560/faultTypes.length;
+      counts.forEach((count,index) => {
+        const height = count/max*180, x = 25 + index*gap;
+        svg.appendChild(svgNode('rect',{x,y:220-height,width:gap-16,height,fill:colors[index%colors.length]}));
+        const label = svgNode('text',{x:x+(gap-16)/2,y:245,'text-anchor':'middle','font-size':'11',fill:'#17333a'});
+        label.textContent = (labels[faultTypes[index]] || faultTypes[index]).slice(0,12); svg.appendChild(label);
+      });
+    }
+    function renderTable() {
+      document.getElementById('reportsBody').innerHTML = [...reports].sort((a,b) => toDate(b.created_at)-toDate(a.created_at)).map(report => {
+        const address = report.formatted_address || [report.house_number,report.street_name,report.suburb,report.postcode].filter(Boolean).join(', ');
+        return `<tr><td>${escapeHtml(report.report_id)}</td><td>${escapeHtml(report.first_name)}</td><td>${escapeHtml(report.last_name)}</td><td>${escapeHtml(report.email_address)}</td><td>${escapeHtml(report.phone_number)}</td><td>${escapeHtml(address)}</td><td>${escapeHtml(labels[report.fault_type] || report.fault_type)}</td></tr>`;
+      }).join('');
+    }
+    function render() { renderSummary(); renderPie(); renderLine(); renderBars(); renderTable(); }
+    async function load() {
+      try {
+        const dashboardDataUrl = new URL('/dashboard/data', dashboardApiUrl.replace(/\/$/, '') + '/');
+        dashboardDataUrl.searchParams.set('token', token);
+        const response = await fetch(dashboardDataUrl, {headers:{'Accept':'application/json','X-Dashboard-Token':token},cache:'no-store'});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to load reports');
+        reports = result.reports || []; faultTypes = result.fault_types || [];
+        document.getElementById('dashboardLogin').classList.add('hidden');
+        document.getElementById('updated').textContent = `Last updated ${new Date().toLocaleString()}`;
+        document.getElementById('error').textContent = ''; render();
+      } catch (error) {
+        document.getElementById('error').textContent = error.message;
+        showLogin('The dashboard token is missing or incorrect.');
+      }
+    }
+    function showLogin(message = '') {
+      document.getElementById('dashboardLogin').classList.remove('hidden');
+      document.getElementById('loginError').textContent = message;
+      clearInterval(refreshTimer);
+    }
+    document.getElementById('dashboardLoginForm').addEventListener('submit', event => {
+      event.preventDefault();
+      token = document.getElementById('dashboardToken').value.trim();
+      sessionStorage.setItem('dashboardToken', token);
+      load().then(() => {
+        clearInterval(refreshTimer);
+        refreshTimer = setInterval(load, 30000);
+      });
+    });
+    setupRanges();
+    if (token) {
+      load().then(() => {
+        refreshTimer = setInterval(load, 30000);
+      });
+    } else {
+      showLogin('Enter the dashboard token to continue.');
+    }
+  </script>
+</body>
+</html>
