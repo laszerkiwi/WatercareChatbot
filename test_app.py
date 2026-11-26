@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -92,6 +93,167 @@ class FaultReportTests(unittest.TestCase):
         response = self.post(report, headers={"Accept": "application/json"})
         self.assertEqual(response["statusCode"], 400)
         self.assertIn("Please fill in all fields.", response["body"])
+
+    def test_new_conditional_answers_are_required_and_saved(self):
+        cases = [
+            (
+                "water leak gate valve",
+                "water_leak_gate_valve_can_turn_off",
+                "no",
+                {
+                    "fault_type": "water",
+                    "water_fault_type": "water-leak",
+                    "fault_details": "Leak between meter box and house.",
+                    "water_leak_location": "meter-box-house",
+                    "water_leak_rate": "full-kitchen-tap",
+                    "water_leak_access_issues": "no",
+                    "water_leak_property_damage": "no",
+                },
+            ),
+            (
+                "tainted water neighbours",
+                "tainted_neighbours_affected",
+                "yes",
+                {
+                    "fault_type": "water",
+                    "water_fault_type": "discoloured-tainted-water",
+                    "fault_details": "Water is discoloured.",
+                    "tainted_all_taps_affected": "yes",
+                    "flush_test_conducted": "no",
+                },
+            ),
+            (
+                "private water leak",
+                "non_leak_private_water_leak",
+                "no",
+                {
+                    "fault_type": "water",
+                    "water_fault_type": "non-leak",
+                    "fault_details": "Faulty gate valve.",
+                    "non_leak_fault_type": "faulty-water-meter-gate-valve",
+                    "non_leak_safety_hazards": "no",
+                },
+            ),
+            (
+                "meter box footpath",
+                "non_leak_meter_box_footpath",
+                "yes",
+                {
+                    "fault_type": "water",
+                    "water_fault_type": "non-leak",
+                    "fault_details": "Damaged meter lid.",
+                    "non_leak_fault_type": "damaged-missing-meter-hydrant-lid",
+                    "non_leak_safety_hazards": "no",
+                },
+            ),
+            (
+                "odour overflow signs",
+                "odour_overflow_signs",
+                "no",
+                {
+                    "fault_type": "wastewater",
+                    "wastewater_fault_type": "odour",
+                    "fault_details": "Odour near the property.",
+                    "odour_source": "gully-trap",
+                    "odour_access_issues": "no",
+                    "odour_frequency": "constant",
+                },
+            ),
+            (
+                "manhole overflow",
+                "manhole_overflow",
+                "no",
+                {
+                    "fault_type": "wastewater",
+                    "wastewater_fault_type": "manhole",
+                    "fault_details": "Manhole cover appears damaged.",
+                    "manhole_open": "no",
+                    "manhole_haunching_cracked": "no",
+                },
+            ),
+        ]
+
+        saved_reports = []
+        for index, (case_name, field_name, answer, details) in enumerate(cases):
+            with self.subTest(case=case_name):
+                report = self.base_report(details["fault_type"])
+                report.update(details)
+                incomplete_report = dict(report)
+                incomplete_report[field_name] = ""
+
+                missing_answer = self.post(
+                    incomplete_report,
+                    headers={"Accept": "application/json"},
+                    source_ip=f"203.0.113.{30 + index}",
+                )
+                self.assertEqual(missing_answer["statusCode"], 400)
+
+                report[field_name] = answer
+                saved = self.post(
+                    report,
+                    headers={"Accept": "application/json"},
+                    source_ip=f"203.0.113.{30 + index}",
+                )
+                self.assertEqual(saved["statusCode"], 200)
+                saved_reports.append((saved, field_name, answer))
+
+        with sqlite3.connect(self.database) as database:
+            columns = {
+                column[1]
+                for column in database.execute("PRAGMA table_info(fault_reports)")
+            }
+            for saved, field_name, answer in saved_reports:
+                self.assertIn(field_name, columns)
+                report_id = json.loads(saved["body"])["report_id"]
+                value = database.execute(
+                    f"SELECT {field_name} FROM fault_reports WHERE id = ?",
+                    (report_id,),
+                ).fetchone()[0]
+                self.assertEqual(value, answer)
+
+    def test_gate_valve_answer_is_only_required_for_house_side_leaks(self):
+        report = self.base_report("water")
+        report.update(
+            {
+                "fault_details": "Leak between meter box and road.",
+                "water_fault_type": "water-leak",
+                "water_leak_location": "meter-box-road",
+                "water_leak_rate": "full-kitchen-tap",
+                "water_leak_access_issues": "no",
+                "water_leak_property_damage": "no",
+            }
+        )
+
+        response = self.post(report, headers={"Accept": "application/json"})
+
+        self.assertEqual(response["statusCode"], 200)
+
+    def test_existing_database_is_migrated_with_new_question_columns(self):
+        with sqlite3.connect(self.database) as database:
+            database.execute(
+                "CREATE TABLE fault_reports ("
+                "id INTEGER PRIMARY KEY, created_at TEXT NOT NULL DEFAULT ''"
+                ")"
+            )
+
+        make_database(str(self.database))
+
+        with sqlite3.connect(self.database) as database:
+            columns = {
+                column[1]
+                for column in database.execute("PRAGMA table_info(fault_reports)")
+            }
+
+        self.assertTrue(
+            {
+                "water_leak_gate_valve_can_turn_off",
+                "tainted_neighbours_affected",
+                "non_leak_private_water_leak",
+                "non_leak_meter_box_footpath",
+                "odour_overflow_signs",
+                "manhole_overflow",
+            }.issubset(columns)
+        )
 
     def test_dashboard_requires_token(self):
         response = lambda_handler(api_event("GET", "/dashboard"), None)

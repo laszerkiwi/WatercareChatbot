@@ -317,6 +317,21 @@
                             <option value="inside-meter-box">Inside the water meter box</option>
                             <option value="meter-box-house">Between the water meter box and the house</option>
                         </select>
+
+                        <div id="water_leak_gate_valve_question" hidden>
+                            <label for="water_leak_gate_valve_can_turn_off">
+                                Are you able to turn off the water using the gate valve?
+                            </label>
+                            <select
+                                id="water_leak_gate_valve_can_turn_off"
+                                name="water_leak_gate_valve_can_turn_off"
+                            >
+                                <option value="">Choose an answer</option>
+                                <option value="yes">Yes</option>
+                                <option value="no">No</option>
+                            </select>
+                        </div>
+
                         <label for="water_leak_rate">How much water is currently leaking?</label>
                         <select id="water_leak_rate" name="water_leak_rate">
                             <option value="">Choose an answer</option>
@@ -394,6 +409,17 @@
                             <option value="yes">Yes</option>
                             <option value="no">No</option>
                         </select>
+                        <label for="tainted_neighbours_affected">
+                            Do you know if your neighbours are also affected?
+                        </label>
+                        <select
+                            id="tainted_neighbours_affected"
+                            name="tainted_neighbours_affected"
+                        >
+                            <option value="">Choose an answer</option>
+                            <option value="yes">Yes</option>
+                            <option value="no">No</option>
+                        </select>
                         <label for="flush_test_conducted">Have you conducted a flush test?</label>
                         <select id="flush_test_conducted" name="flush_test_conducted">
                             <option value="">Choose an answer</option>
@@ -417,6 +443,35 @@
                             <option value="reinstatement">Reinstatement</option>
                             <option value="hydrant-marking">Hydrant marking</option>
                         </select>
+
+                        <div id="non_leak_private_water_leak_question" hidden>
+                            <label for="non_leak_private_water_leak">
+                                Is there a private water leak?
+                            </label>
+                            <select
+                                id="non_leak_private_water_leak"
+                                name="non_leak_private_water_leak"
+                            >
+                                <option value="">Choose an answer</option>
+                                <option value="yes">Yes</option>
+                                <option value="no">No</option>
+                            </select>
+                        </div>
+
+                        <div id="non_leak_meter_box_footpath_question" hidden>
+                            <label for="non_leak_meter_box_footpath">
+                                Is the meter box/hydrant located in the footpath?
+                            </label>
+                            <select
+                                id="non_leak_meter_box_footpath"
+                                name="non_leak_meter_box_footpath"
+                            >
+                                <option value="">Choose an answer</option>
+                                <option value="yes">Yes</option>
+                                <option value="no">No</option>
+                            </select>
+                        </div>
+
                         <label for="non_leak_safety_hazards">Is this fault causing any safety hazards or property damage?</label>
                         <select id="non_leak_safety_hazards" name="non_leak_safety_hazards">
                             <option value="">Choose an answer</option>
@@ -503,6 +558,15 @@
                     </div>
 
                     <div id="wastewater_odour_questions" hidden>
+                        <label for="odour_overflow_signs">
+                            Are there any signs of an overflow that may cause this odour?
+                        </label>
+                        <select id="odour_overflow_signs" name="odour_overflow_signs">
+                            <option value="">Choose an answer</option>
+                            <option value="yes">Yes</option>
+                            <option value="no">No</option>
+                        </select>
+
                         <label for="odour_source">Where is the odour originating from?</label>
                         <select id="odour_source" name="odour_source">
                             <option value="">Choose an answer</option>
@@ -527,6 +591,15 @@
                     </div>
 
                     <div id="wastewater_manhole_questions" hidden>
+                        <label for="manhole_overflow">
+                            Is the manhole currently overflowing?
+                        </label>
+                        <select id="manhole_overflow" name="manhole_overflow">
+                            <option value="">Choose an answer</option>
+                            <option value="yes">Yes</option>
+                            <option value="no">No</option>
+                        </select>
+
                         <label for="manhole_open">Is the manhole currently open?</label>
                         <select id="manhole_open" name="manhole_open">
                             <option value="">Choose an answer</option>
@@ -856,15 +929,60 @@
                 const active = select.value === value;
                 section.hidden = !active;
                 details.forEach((item) => {
-                    item.required = active;
+                    item.required = active && !item.closest('[hidden]');
                     if (!active) item.value = '';
                 });
             });
         }
 
+        function switchSubtype(select, targetType) {
+            if (select.value === targetType) return;
+
+            select.value = targetType;
+            select.dispatchEvent(new Event('change'));
+        }
+
         const waterType = document.querySelector('#water_fault_type');
         const waterFaultDetails = document.querySelector('#water_fault_details');
         const waterFaultDetailsSection = document.querySelector('#water_fault_details_section');
+        const waterLeakLocation = document.querySelector('#water_leak_location');
+        const nonLeakFaultType = document.querySelector('#non_leak_fault_type');
+
+        waterLeakLocation.addEventListener('change', () => {
+            updateSection(waterLeakLocation, {
+                'meter-box-house': document.querySelector(
+                    '#water_leak_gate_valve_question'
+                )
+            });
+        });
+
+        nonLeakFaultType.addEventListener('change', () => {
+            updateSection(nonLeakFaultType, {
+                'faulty-water-meter-gate-valve': document.querySelector(
+                    '#non_leak_private_water_leak_question'
+                ),
+                'damaged-missing-meter-hydrant-lid': document.querySelector(
+                    '#non_leak_meter_box_footpath_question'
+                )
+            });
+
+            if (
+                nonLeakFaultType.value === 'faulty-water-meter-gate-valve'
+                && document.querySelector('#non_leak_private_water_leak').value === 'yes'
+            ) {
+                switchSubtype(waterType, 'water-leak');
+            }
+        });
+
+        document.querySelector('#non_leak_private_water_leak').addEventListener(
+            'change',
+            (event) => {
+                if (event.currentTarget.value === 'yes') {
+                    switchSubtype(waterType, 'water-leak');
+                }
+            }
+        );
+
         waterType.addEventListener('change', () => {
             updateSection(waterType, {
                 'water-leak': document.querySelector('#water_leak_questions'),
@@ -873,6 +991,20 @@
                 'discoloured-tainted-water': document.querySelector('#tainted_water_questions'),
                 'non-leak': document.querySelector('#non_leak_questions')
             });
+            updateSection(waterLeakLocation, {
+                'meter-box-house': document.querySelector(
+                    '#water_leak_gate_valve_question'
+                )
+            });
+            updateSection(nonLeakFaultType, {
+                'faulty-water-meter-gate-valve': document.querySelector(
+                    '#non_leak_private_water_leak_question'
+                ),
+                'damaged-missing-meter-hydrant-lid': document.querySelector(
+                    '#non_leak_meter_box_footpath_question'
+                )
+            });
+
             const selected = Boolean(waterType.value);
             waterFaultDetailsSection.hidden = !selected;
             waterFaultDetails.required = selected;
@@ -894,6 +1026,33 @@
             wastewaterFaultDetails.required = selected;
             if (!selected) wastewaterFaultDetails.value = '';
         });
+
+        document.querySelector('#odour_overflow_signs').addEventListener(
+            'change',
+            (event) => {
+                if (event.currentTarget.value === 'yes') {
+                    switchSubtype(wastewaterType, 'overflow');
+                }
+            }
+        );
+
+        document.querySelector('#manhole_overflow').addEventListener(
+            'change',
+            (event) => {
+                if (event.currentTarget.value === 'yes') {
+                    switchSubtype(wastewaterType, 'overflow');
+                }
+            }
+        );
+
+        document.querySelector('#blockage_effect').addEventListener(
+            'change',
+            (event) => {
+                if (event.currentTarget.value) {
+                    switchSubtype(wastewaterType, event.currentTarget.value);
+                }
+            }
+        );
 
         document.querySelector('#other-form').addEventListener('submit', (event) => {
             const messages = {
@@ -954,10 +1113,11 @@
                 try {
                     const response = await fetch(form.action, {
                         method: 'POST',
-                        body: new FormData(form),
+                        body: new URLSearchParams(new FormData(form)),
                         headers: {
                             'Accept': 'application/json',
-                            'X-Requested-With': 'XMLHttpRequest'
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
                         }
                     });
                     const result = await response.json().catch(() => ({}));

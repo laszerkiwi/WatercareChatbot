@@ -35,6 +35,7 @@ OTHER_FIELDS = [
     "water_leak_rate",
     "water_leak_access_issues",
     "water_leak_property_damage",
+    "water_leak_gate_valve_can_turn_off",
     "all_taps_affected",
     "neighbours_affected",
     "water_meter_checked",
@@ -43,9 +44,12 @@ OTHER_FIELDS = [
     "pressure_water_meter_checked",
     "pressure_still_usable",
     "tainted_all_taps_affected",
+    "tainted_neighbours_affected",
     "flush_test_conducted",
     "non_leak_fault_type",
     "non_leak_safety_hazards",
+    "non_leak_private_water_leak",
+    "non_leak_meter_box_footpath",
     "wastewater_fault_type",
     "overflow_source",
     "overflow_raw_sewage",
@@ -56,9 +60,11 @@ OTHER_FIELDS = [
     "overflow_odour",
     "overflow_property_damage",
     "odour_source",
+    "odour_overflow_signs",
     "odour_access_issues",
     "odour_frequency",
     "manhole_open",
+    "manhole_overflow",
     "manhole_haunching_cracked",
     "blockage_effect",
     "blockage_plumber_visited",
@@ -122,6 +128,8 @@ def get_required_fields(report):
                 "water_leak_access_issues",
                 "water_leak_property_damage",
             ]
+            if report["water_leak_location"] == "meter-box-house":
+                required.append("water_leak_gate_valve_can_turn_off")
         if water_type == "no-water":
             required += [
                 "all_taps_affected",
@@ -138,6 +146,7 @@ def get_required_fields(report):
         if water_type == "discoloured-tainted-water":
             required += [
                 "tainted_all_taps_affected",
+                "tainted_neighbours_affected",
                 "flush_test_conducted",
             ]
         if water_type == "non-leak":
@@ -145,6 +154,10 @@ def get_required_fields(report):
                 "non_leak_fault_type",
                 "non_leak_safety_hazards",
             ]
+            if report["non_leak_fault_type"] == "faulty-water-meter-gate-valve":
+                required.append("non_leak_private_water_leak")
+            if report["non_leak_fault_type"] == "damaged-missing-meter-hydrant-lid":
+                required.append("non_leak_meter_box_footpath")
 
     if report["fault_type"] == "wastewater":
         required.append("wastewater_fault_type")
@@ -164,12 +177,14 @@ def get_required_fields(report):
             ]
         if wastewater_type == "odour":
             required += [
+                "odour_overflow_signs",
                 "odour_source",
                 "odour_access_issues",
                 "odour_frequency",
             ]
         if wastewater_type == "manhole":
             required += [
+                "manhole_overflow",
                 "manhole_open",
                 "manhole_haunching_cracked",
             ]
