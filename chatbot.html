@@ -792,6 +792,7 @@
         });
 
         const googleMapsApiKey = '__GOOGLE_MAPS_API_KEY__';
+        const googleMapsMapId = 'DEMO_MAP_ID';
 
         function enableManualAddresses() {
             document.querySelectorAll('.address-picker').forEach((picker) => {
@@ -820,8 +821,14 @@
             }
 
             let PlaceAutocompleteElement;
+            let AdvancedMarkerElement;
             try {
-                ({ PlaceAutocompleteElement } = await google.maps.importLibrary('places'));
+                const [placesLibrary, markerLibrary] = await Promise.all([
+                    google.maps.importLibrary('places'),
+                    google.maps.importLibrary('marker')
+                ]);
+                PlaceAutocompleteElement = placesLibrary.PlaceAutocompleteElement;
+                AdvancedMarkerElement = markerLibrary.AdvancedMarkerElement;
             } catch (error) {
                 enableManualAddresses();
                 return;
@@ -841,9 +848,10 @@
                 const map = new google.maps.Map(mapElement, {
                     center: { lat: -36.8485, lng: 174.7633 },
                     zoom: 11,
+                    mapId: googleMapsMapId,
                     mapTypeControl: false
                 });
-                const marker = new google.maps.Marker({ map, visible: false });
+                const marker = new AdvancedMarkerElement({ map: null });
                 const autocomplete = new PlaceAutocompleteElement({
                     includedRegionCodes: ['nz'],
                     locationBias: {
@@ -883,8 +891,8 @@
 
                     map.setCenter(place.location);
                     map.setZoom(17);
-                    marker.setPosition(place.location);
-                    marker.setVisible(true);
+                    marker.position = place.location;
+                    marker.map = map;
                 });
                 autocomplete.dataset.mapsReady = 'true';
             });
@@ -895,7 +903,7 @@
             mapsScript.src = (
                 'https://maps.googleapis.com/maps/api/js?'
                 + `key=${encodeURIComponent(googleMapsApiKey)}`
-                + '&libraries=places&callback=initializeAddressPickers'
+                + '&loading=async&callback=initializeAddressPickers'
             );
             mapsScript.async = true;
             mapsScript.onerror = enableManualAddresses;

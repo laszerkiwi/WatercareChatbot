@@ -179,6 +179,11 @@ The CloudFormation template in `template.yaml` defines:
 `deploy.ps1` packages the Python files, deploys that template, uploads the
 website, and invalidates CloudFront so updated files are shown promptly.
 
+The address map loads the Google Maps JavaScript API asynchronously and uses
+advanced markers. It currently uses Google's `DEMO_MAP_ID` temporarily; replace
+it with a Map ID from the Google Cloud project used by the Maps API key when
+one is available.
+
 ```text
 Developer computer
    |
