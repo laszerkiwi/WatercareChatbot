@@ -235,6 +235,12 @@ The script:
 
 AWS resources are created in `us-east-2`.
 
+Current deployment:
+
+- Website: https://d1ytz63arw6lol.cloudfront.net
+- API base URL: https://k6au85j6e1.execute-api.us-east-2.amazonaws.com
+- CloudFormation stack: `WatercareChatbotServerless`
+
 ## Form API
 
 AWS API Gateway sends requests to the Lambda function.
