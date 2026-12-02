@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -6,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 from unittest.mock import patch
 
-from app import make_database
+from app import FIELDS, make_database
 from lambda_function import lambda_handler, submitted_times
 
 
@@ -74,7 +75,14 @@ class FaultReportTests(unittest.TestCase):
             headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
         )
         self.assertEqual(response["statusCode"], 200)
-        self.assertIn("report_id", response["body"])
+        result = json.loads(response["body"])
+        self.assertTrue(result["success"])
+        self.assertTrue(result["report_id"])
+
+    def test_frontend_fields_match_backend_report_schema(self):
+        frontend = Path(__file__).with_name("chatbot.html").read_text(encoding="utf-8")
+        frontend_fields = set(re.findall(r'\bname=["\']([^"\']+)["\']', frontend)) - {"viewport"}
+        self.assertEqual(frontend_fields, set(FIELDS))
 
     def test_invalid_email_is_rejected_without_saving(self):
         report = self.base_report()
@@ -255,20 +263,11 @@ class FaultReportTests(unittest.TestCase):
             }.issubset(columns)
         )
 
-    def test_dashboard_requires_token(self):
-        response = lambda_handler(api_event("GET", "/dashboard"), None)
-        self.assertEqual(response["statusCode"], 403)
-
-    def test_dashboard_returns_saved_report(self):
-        self.post(self.base_report())
-        secret = "test-dashboard-secret-at-least-32"
-        with patch.dict("os.environ", {"DASHBOARD_SECRET": secret}):
-            response = lambda_handler(
-                api_event("GET", "/dashboard/data", headers={"X-Dashboard-Token": secret}),
-                None,
-            )
-        self.assertEqual(response["statusCode"], 200)
-        self.assertIn("stormwater", response["body"])
+    def test_retired_dashboard_routes_are_not_found(self):
+        for path in ("/dashboard", "/dashboard/data"):
+            with self.subTest(path=path):
+                response = lambda_handler(api_event("GET", path), None)
+                self.assertEqual(response["statusCode"], 404)
 
     def test_submission_rate_limit(self):
         with patch.dict("os.environ", {"RATE_LIMIT_REQUESTS": "2", "RATE_LIMIT_WINDOW_SECONDS": "60"}):
@@ -288,14 +287,15 @@ class FaultReportTests(unittest.TestCase):
                     "OPTIONS",
                     headers={
                         "Origin": "https://app.example.com",
-                        "Access-Control-Request-Headers": "x-dashboard-token",
+                        "Access-Control-Request-Headers": "x-requested-with",
                     },
                 ),
                 None,
             )
         self.assertEqual(response["statusCode"], 204)
         self.assertEqual(response["headers"]["Access-Control-Allow-Origin"], "https://app.example.com")
-        self.assertIn("X-Dashboard-Token", response["headers"]["Access-Control-Allow-Headers"])
+        self.assertIn("X-Requested-With", response["headers"]["Access-Control-Allow-Headers"])
+        self.assertNotIn("X-Dashboard-Token", response["headers"]["Access-Control-Allow-Headers"])
 
 
 if __name__ == "__main__":

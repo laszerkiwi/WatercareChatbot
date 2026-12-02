@@ -1,7 +1,6 @@
 # Watercare Chatbot
 
-A small AWS website where people can report a Watercare fault. Staff can view
-the reports on a password-protected dashboard.
+A small AWS website where people can report a Watercare fault.
 
 AWS API Gateway receives browser requests,
 and an AWS Lambda Python function processes them.
@@ -10,7 +9,7 @@ and an AWS Lambda Python function processes them.
 
 The application has two separate parts:
 
-1. **The website**, which customers and staff see in their browser.
+1. **The website**, which customers see in their browser.
 2. **The AWS API and Lambda code**, which receives requests, checks data, and
    stores reports.
 
@@ -43,7 +42,6 @@ directly. CloudFront uses an Origin Access Control to read the files from S3.
 The main website files are:
 
 - `chatbot.html`, for the customer fault form.
-- `dashboard.html`, for the staff dashboard.
 - `favicon.ico`, for the browser icon.
 
 ### 2. The website asks API Gateway for an API operation
@@ -51,9 +49,6 @@ The main website files are:
 During deployment, the AWS API Gateway address is put into the HTML files.
 When the customer clicks Submit, JavaScript sends the fault report to that API
 address.
-
-When a staff member opens the dashboard, JavaScript sends an authorised request
-to the same API for the report list.
 
 API Gateway does not store the reports or run the business logic itself. It
 passes HTTP requests to **Lambda**.
@@ -66,9 +61,9 @@ API Gateway request and calls `lambda_handler`.
 Lambda reads:
 
 - The HTTP method, such as GET, POST, or OPTIONS.
-- The request path, such as `/` or `/dashboard/data`.
+- The request path, such as `/`.
 - The form fields sent by the browser.
-- The browser headers, Origin, dashboard token, and source IP address.
+- The browser headers, Origin, and source IP address.
 
 It then sends the request to the correct part of the application.
 
@@ -148,23 +143,7 @@ operations return a suitable HTTP status and explanation.
 CloudWatch receives Lambda logs, including saved-report warnings, email errors,
 storage errors, and invalid submissions.
 
-### 9. The staff dashboard reads reports
-
-The staff dashboard works as follows:
-
-1. The staff member opens `dashboard.html` with the dashboard secret token.
-2. Lambda compares that token with the protected token supplied to the stack.
-3. If the token matches, the browser receives dashboard JavaScript and data.
-4. JavaScript requests `/dashboard/data`.
-5. Lambda compares the token again.
-6. Lambda scans the DynamoDB table and returns all reports.
-7. The dashboard calculates totals and draws its charts in the browser.
-
-The dashboard token is stored in AWS Systems Manager Parameter Store and passed
-to Lambda as an environment variable during deployment. It is not stored in the
-public HTML files.
-
-### 10. AWS deployment creates the environment
+### 9. AWS deployment creates the environment
 
 The CloudFormation template in `template.yaml` defines:
 
@@ -174,7 +153,7 @@ The CloudFormation template in `template.yaml` defines:
 - API Gateway HTTP API routes.
 - The Lambda function and its Python runtime.
 - IAM permissions for DynamoDB and SES.
-- CloudFront, API Gateway, Lambda, DynamoDB, SES, and dashboard settings.
+- CloudFront, API Gateway, Lambda, DynamoDB, and SES settings.
 
 `deploy.ps1` packages the Python files, deploys that template, uploads the
 website, and invalidates CloudFront so updated files are shown promptly.
@@ -218,23 +197,9 @@ Lambda -> SES email
 Lambda -> Browser JSON response
 ```
 
-### Dashboard request
-
-```text
-Browser -> CloudFront GET dashboard.html?token=...
-CloudFront -> dashboard.html from S3
-Browser -> API Gateway GET /dashboard/data
-API Gateway -> Lambda
-Lambda -> check token
-Lambda -> DynamoDB Scan
-Lambda -> Browser JSON report list
-Browser -> calculate dashboard totals and charts
-```
-
 ## Project files
 
 - `chatbot.html` - Customer fault-report form.
-- `dashboard.html` - Staff dashboard.
 - `lambda_function.py` - Receives AWS API Gateway requests.
 - `app.py` - Report fields, validation, DynamoDB, SQLite, and email functions.
 - `template.yaml` - AWS infrastructure definition.
@@ -321,37 +286,10 @@ Fault type values:
 Water and Wastewater reports also require `fault_details` and answers for the
 selected fault subtype. Other fault types do not use those subtype questions.
 
-## Staff dashboard
-
-The dashboard requires a secret token. Get it with:
-
-```powershell
-aws ssm get-parameter --region us-east-2 `
-  --name /watercare-chatbot/dashboard-secret `
-  --with-decryption `
-  --query Parameter.Value `
-  --output text
-```
-
-Open:
-
-```text
-https://YOUR-CLOUDFRONT-DOMAIN/dashboard.html?token=YOUR_TOKEN
-```
-
-Keep this token private.
-
-The dashboard uses:
-
-- `GET /dashboard?token=YOUR_TOKEN` to open the page.
-- `GET /dashboard/data?token=YOUR_TOKEN` to read reports.
-
-It can also send the token in the `X-Dashboard-Token` header.
-
 ## Local database behavior
 
-During normal Lambda deployment, `save_report` and `get_reports` use DynamoDB
-because the `REPORTS_TABLE` environment variable is configured in AWS.
+During normal Lambda deployment, `save_report` uses DynamoDB because the
+`REPORTS_TABLE` environment variable is configured in AWS.
 
 For local or automated use without AWS DynamoDB, reports are stored in
 SQLite:
@@ -367,7 +305,7 @@ Set `REPORTS_DATABASE` to use a different SQLite file.
 - `200` - Request succeeded.
 - `204` - Browser OPTIONS request succeeded.
 - `400` - Form information is missing or invalid.
-- `403` - Dashboard token or request origin is not allowed.
+- `403` - Request origin is not allowed.
 - `429` - Too many submissions came from one browser IP address.
 - `503` - AWS storage was unavailable.
 
@@ -376,7 +314,6 @@ Set `REPORTS_DATABASE` to use a different SQLite file.
 - CloudFront uses HTTPS.
 - The website S3 bucket is private.
 - API requests must come from an allowed website origin.
-- The dashboard requires a secret token.
 - The Lambda function validates required fields and email and phone formats.
 - AWS IAM permissions are limited to the required DynamoDB and SES resources.
-- Do not commit dashboard tokens, AWS keys, or email credentials.
+- Do not commit AWS keys or email credentials.

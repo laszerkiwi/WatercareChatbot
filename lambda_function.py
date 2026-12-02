@@ -8,11 +8,8 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from app import (
-    FAULT_TYPES,
     FIELDS,
-    dashboard_is_allowed,
     get_allowed_origins,
-    get_reports,
     save_report,
     send_email,
     validate_report,
@@ -68,7 +65,7 @@ def cors_headers(event, headers):
         result.update({
             "Access-Control-Allow-Origin": origin,
             "Vary": "Origin",
-            "Access-Control-Allow-Headers": "Content-Type, Accept, X-Requested-With, X-Dashboard-Token",
+            "Access-Control-Allow-Headers": "Content-Type, Accept, X-Requested-With",
             "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
             "Access-Control-Max-Age": "300",
         })
@@ -121,25 +118,6 @@ def lambda_handler(event, context):
 
     if method == "OPTIONS":
         return response(204, headers=cors)
-
-    query = event.get("queryStringParameters") or {}
-    if path == "/dashboard":
-        if not dashboard_is_allowed(query, headers):
-            return response(403, headers=cors, body="Unauthorized")
-        return response(200, read_page("dashboard.html"), cors)
-
-    if path == "/dashboard/data":
-        if not dashboard_is_allowed(query, headers):
-            return response(403, headers=cors, json_body={"success": False, "error": "Unauthorized"})
-        try:
-            return response(200, headers=cors, json_body={
-                "success": True,
-                "reports": get_reports(),
-                "fault_types": FAULT_TYPES,
-            })
-        except Exception:
-            logging.exception("Could not read fault reports")
-            return response(503, headers=cors, json_body={"success": False, "error": "Reports could not be read."})
 
     if path not in ("/", ""):
         return response(404, headers=cors, json_body={"success": False, "error": "Not found."})

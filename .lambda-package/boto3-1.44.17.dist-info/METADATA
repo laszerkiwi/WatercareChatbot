@@ -1,6 +1,6 @@
 Metadata-Version: 2.1
 Name: boto3
-Version: 1.43.126
+Version: 1.44.17
 Summary: The AWS SDK for Python (Boto3)
 Home-page: https://github.com/boto/boto3
 Author: Amazon Web Services
@@ -22,7 +22,7 @@ Classifier: Programming Language :: Python :: Free Threading :: 2 - Beta
 Requires-Python: >= 3.10
 License-File: LICENSE
 License-File: NOTICE
-Requires-Dist: botocore (<1.44.0,>=1.43.126)
+Requires-Dist: botocore (<1.45.0,>=1.44.17)
 Requires-Dist: jmespath (<2.0.0,>=0.7.1)
 Requires-Dist: s3transfer (<0.20.0,>=0.19.0)
 Provides-Extra: crt
@@ -43,6 +43,21 @@ services that are supported.
 Boto3 is maintained and published by `Amazon Web Services`_.
 
 Boto (pronounced boh-toh) was named after the fresh water dolphin native to the Amazon river. The name was chosen by the author of the original Boto library, Mitch Garnaat, as a reference to the company.
+
+AWS SDK for Python v4
+------------------------------
+
+AWS also offers the AWS SDK for Python v4, a next-generation SDK currently in Developer Preview. It is rebuilt from the ground up with an async-first, modular architecture designed for high-throughput applications.
+
+Key differences from Boto3:
+
+- **Native async/await** - True concurrency with asyncio, no community wrappers needed
+- **Per-service packages** - Install only what you need (e.g., ``aws-sdk-dynamodb``) for minimal deployment size
+- **HTTP/2 bidirectional streaming** - First-class support for streaming services like Bedrock Runtime and Transcribe Streaming
+
+Boto3 is generally available and recommended for production workloads. The AWS SDK for Python v4 is intended for evaluation and early feedback only, and is not yet production-ready. Both SDKs coexist in the same project without conflicts.
+
+`Learn more about the AWS SDK for Python v4 <https://docs.aws.amazon.com/sdk-for-python/v4/guide/welcome.html>`__
 
 Notices
 -------

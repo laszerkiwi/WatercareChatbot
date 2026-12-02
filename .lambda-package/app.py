@@ -1,9 +1,7 @@
-import hmac
 import logging
 import os
 import re
 import sqlite3
-import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,6 +34,7 @@ OTHER_FIELDS = [
     "water_leak_rate",
     "water_leak_access_issues",
     "water_leak_property_damage",
+    "water_leak_gate_valve_can_turn_off",
     "all_taps_affected",
     "neighbours_affected",
     "water_meter_checked",
@@ -44,9 +43,12 @@ OTHER_FIELDS = [
     "pressure_water_meter_checked",
     "pressure_still_usable",
     "tainted_all_taps_affected",
+    "tainted_neighbours_affected",
     "flush_test_conducted",
     "non_leak_fault_type",
     "non_leak_safety_hazards",
+    "non_leak_private_water_leak",
+    "non_leak_meter_box_footpath",
     "wastewater_fault_type",
     "overflow_source",
     "overflow_raw_sewage",
@@ -57,9 +59,11 @@ OTHER_FIELDS = [
     "overflow_odour",
     "overflow_property_damage",
     "odour_source",
+    "odour_overflow_signs",
     "odour_access_issues",
     "odour_frequency",
     "manhole_open",
+    "manhole_overflow",
     "manhole_haunching_cracked",
     "blockage_effect",
     "blockage_plumber_visited",
@@ -68,8 +72,19 @@ OTHER_FIELDS = [
 ]
 
 FIELDS = COMMON_FIELDS + OTHER_FIELDS
-FAULT_TYPES = ["water", "wastewater", "stormwater", "reinstatement", "reimbursement"]
-RELATIONSHIPS = ["owner", "tenant", "property-manager", "passerby"]
+FAULT_TYPES = [
+    "water",
+    "wastewater",
+    "stormwater",
+    "reinstatement",
+    "reimbursement",
+]
+RELATIONSHIPS = [
+    "owner",
+    "tenant",
+    "property-manager",
+    "passerby",
+]
 
 
 # Make sure the local SQLite database has a table and all report columns.
@@ -79,9 +94,7 @@ def make_database(database_file):
     connection.execute("CREATE TABLE IF NOT EXISTS fault_reports (id INTEGER PRIMARY KEY)")
 
     old_columns = connection.execute("PRAGMA table_info(fault_reports)").fetchall()
-    column_names = []
-    for old_column in old_columns:
-        column_names.append(old_column[1])
+    column_names = [old_column[1] for old_column in old_columns]
 
     if "created_at" not in column_names:
         connection.execute(
@@ -114,8 +127,14 @@ def get_required_fields(report):
                 "water_leak_access_issues",
                 "water_leak_property_damage",
             ]
+            if report["water_leak_location"] == "meter-box-house":
+                required.append("water_leak_gate_valve_can_turn_off")
         if water_type == "no-water":
-            required += ["all_taps_affected", "neighbours_affected", "water_meter_checked"]
+            required += [
+                "all_taps_affected",
+                "neighbours_affected",
+                "water_meter_checked",
+            ]
         if water_type == "water-pressure":
             required += [
                 "pressure_all_taps_affected",
@@ -124,9 +143,20 @@ def get_required_fields(report):
                 "pressure_still_usable",
             ]
         if water_type == "discoloured-tainted-water":
-            required += ["tainted_all_taps_affected", "flush_test_conducted"]
+            required += [
+                "tainted_all_taps_affected",
+                "tainted_neighbours_affected",
+                "flush_test_conducted",
+            ]
         if water_type == "non-leak":
-            required += ["non_leak_fault_type", "non_leak_safety_hazards"]
+            required += [
+                "non_leak_fault_type",
+                "non_leak_safety_hazards",
+            ]
+            if report["non_leak_fault_type"] == "faulty-water-meter-gate-valve":
+                required.append("non_leak_private_water_leak")
+            if report["non_leak_fault_type"] == "damaged-missing-meter-hydrant-lid":
+                required.append("non_leak_meter_box_footpath")
 
     if report["fault_type"] == "wastewater":
         required.append("wastewater_fault_type")
@@ -145,9 +175,18 @@ def get_required_fields(report):
                 "overflow_property_damage",
             ]
         if wastewater_type == "odour":
-            required += ["odour_source", "odour_access_issues", "odour_frequency"]
+            required += [
+                "odour_overflow_signs",
+                "odour_source",
+                "odour_access_issues",
+                "odour_frequency",
+            ]
         if wastewater_type == "manhole":
-            required += ["manhole_open", "manhole_haunching_cracked"]
+            required += [
+                "manhole_overflow",
+                "manhole_open",
+                "manhole_haunching_cracked",
+            ]
         if wastewater_type == "blockage":
             required += [
                 "blockage_effect",
@@ -167,17 +206,12 @@ def send_email(report, report_id):
         return
 
     email_text = "Fault report " + report_id + "\n\n"
-    email_text += "First name: " + report["first_name"] + "\n"
-    email_text += "Last name: " + report["last_name"] + "\n"
-    email_text += "Phone number: " + report["phone_number"] + "\n"
-    email_text += "Email address: " + report["email_address"] + "\n"
-    email_text += "Fault type: " + report["fault_type"] + "\n"
-    email_text += "Fault details: " + report["fault_details"] + "\n"
-
-    dashboard_token = os.getenv("DASHBOARD_SECRET", "")
-    dashboard_url = os.getenv("DASHBOARD_URL", "")
-    if dashboard_token and dashboard_url:
-        email_text += "\nDashboard: " + dashboard_url + "/dashboard.html?token=" + dashboard_token
+    email_text += f"First name: {report['first_name']}\n"
+    email_text += f"Last name: {report['last_name']}\n"
+    email_text += f"Phone number: {report['phone_number']}\n"
+    email_text += f"Email address: {report['email_address']}\n"
+    email_text += f"Fault type: {report['fault_type']}\n"
+    email_text += f"Fault details: {report['fault_details']}\n"
 
     recipient = os.getenv("FAULT_EMAIL_RECIPIENT", "shane.desouza@water.co.nz")
     sender = os.getenv("SES_SENDER_EMAIL", recipient)
@@ -194,15 +228,11 @@ def send_email(report, report_id):
 
 def get_allowed_origins():
     origins = os.getenv("ALLOWED_WEB_ORIGINS", os.getenv("ALLOWED_WEB_ORIGIN", ""))
-    return [origin.strip().rstrip("/") for origin in origins.split(",") if origin.strip()]
-
-
-def dashboard_is_allowed(query, headers):
-    secret = os.getenv("DASHBOARD_SECRET", "")
-    supplied_token = query.get("token", "")
-    if not supplied_token:
-        supplied_token = headers.get("x-dashboard-token", "")
-    return bool(secret and supplied_token and hmac.compare_digest(supplied_token, secret))
+    return [
+        origin.strip().rstrip("/")
+        for origin in origins.split(",")
+        if origin.strip()
+    ]
 
 
 def validate_report(report):
@@ -225,42 +255,24 @@ def save_report(report):
     report_id = "WTR-" + str(time.time_ns())
     if os.getenv("REPORTS_TABLE"):
         report["created_at"] = datetime.now(timezone.utc).isoformat()
-        boto3.resource("dynamodb").Table(os.environ["REPORTS_TABLE"]).put_item(
-            Item={"report_id": report_id, **report}
-        )
+        table = boto3.resource("dynamodb").Table(os.environ["REPORTS_TABLE"])
+        table.put_item(Item={"report_id": report_id, **report})
         return report_id
 
-    database_file = os.getenv("REPORTS_DATABASE", str(Path(__file__).parent / "instance" / "fault_reports.sqlite3"))
+    database_file = os.getenv(
+        "REPORTS_DATABASE",
+        str(Path(__file__).parent / "instance" / "fault_reports.sqlite3"),
+    )
     make_database(database_file)
     connection = sqlite3.connect(database_file)
     columns = ", ".join(FIELDS)
-    placeholders = ", ".join(["?"] * len(FIELDS))
-    cursor = connection.execute(
-        "INSERT INTO fault_reports (" + columns + ") VALUES (" + placeholders + ")",
-        [report[field] for field in FIELDS],
+    placeholders = ", ".join("?" for _ in FIELDS)
+    insert_query = (
+        f"INSERT INTO fault_reports ({columns}) "
+        f"VALUES ({placeholders})"
     )
+    cursor = connection.execute(insert_query, [report[field] for field in FIELDS])
     report_id = str(cursor.lastrowid)
     connection.commit()
     connection.close()
     return report_id
-
-
-def get_reports():
-    if os.getenv("REPORTS_TABLE"):
-        result = boto3.resource("dynamodb").Table(os.environ["REPORTS_TABLE"]).scan()
-        return result.get("Items", [])
-
-    database_file = os.getenv("REPORTS_DATABASE", str(Path(__file__).parent / "instance" / "fault_reports.sqlite3"))
-    connection = sqlite3.connect(database_file)
-    connection.row_factory = sqlite3.Row
-    rows = connection.execute(
-        "SELECT id, created_at, " + ", ".join(FIELDS) + " FROM fault_reports ORDER BY id DESC"
-    ).fetchall()
-    reports = []
-    for row in rows:
-        report = dict(row)
-        report["report_id"] = str(report["id"])
-        del report["id"]
-        reports.append(report)
-    connection.close()
-    return reports

@@ -1,4 +1,3 @@
-import hmac
 import logging
 import os
 import re
@@ -214,13 +213,6 @@ def send_email(report, report_id):
     email_text += f"Fault type: {report['fault_type']}\n"
     email_text += f"Fault details: {report['fault_details']}\n"
 
-    dashboard_token = os.getenv("DASHBOARD_SECRET", "")
-    dashboard_url = os.getenv("DASHBOARD_URL", "")
-    if dashboard_token and dashboard_url:
-        email_text += (
-            f"\nDashboard: {dashboard_url}/dashboard.html?token={dashboard_token}"
-        )
-
     recipient = os.getenv("FAULT_EMAIL_RECIPIENT", "shane.desouza@water.co.nz")
     sender = os.getenv("SES_SENDER_EMAIL", recipient)
     ses = boto3.client("ses", region_name=os.getenv("AWS_REGION", "us-east-2"))
@@ -241,18 +233,6 @@ def get_allowed_origins():
         for origin in origins.split(",")
         if origin.strip()
     ]
-
-
-def dashboard_is_allowed(query, headers):
-    secret = os.getenv("DASHBOARD_SECRET", "")
-    supplied_token = query.get("token", "")
-    if not supplied_token:
-        supplied_token = headers.get("x-dashboard-token", "")
-    return bool(
-        secret
-        and supplied_token
-        and hmac.compare_digest(supplied_token, secret)
-    )
 
 
 def validate_report(report):
@@ -296,27 +276,3 @@ def save_report(report):
     connection.commit()
     connection.close()
     return report_id
-
-
-def get_reports():
-    if os.getenv("REPORTS_TABLE"):
-        result = boto3.resource("dynamodb").Table(os.environ["REPORTS_TABLE"]).scan()
-        return result.get("Items", [])
-
-    database_file = os.getenv(
-        "REPORTS_DATABASE",
-        str(Path(__file__).parent / "instance" / "fault_reports.sqlite3"),
-    )
-    connection = sqlite3.connect(database_file)
-    connection.row_factory = sqlite3.Row
-    rows = connection.execute(
-        "SELECT id, created_at, " + ", ".join(FIELDS) + " FROM fault_reports ORDER BY id DESC"
-    ).fetchall()
-    reports = []
-    for row in rows:
-        report = dict(row)
-        report["report_id"] = str(report["id"])
-        del report["id"]
-        reports.append(report)
-    connection.close()
-    return reports
