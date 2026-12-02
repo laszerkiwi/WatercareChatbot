@@ -318,6 +318,152 @@ def get_priority_and_fault_code(report):
     return priority, fault_code
 
 
+EMAIL_QUESTION_LABELS = [
+    ("water_fault_type", "What sort of water fault will our crew be dealing with?"),
+    ("water_leak_location", "Where is this leak coming from?"),
+    ("water_leak_gate_valve_can_turn_off", "Are you able to turn off the water using the gate valve?"),
+    ("water_leak_rate", "How much water is currently leaking?"),
+    ("water_leak_access_issues", "Are there any access issues, e.g. locked gates and/or dogs?"),
+    ("water_leak_property_damage", "Is this leak causing any property damage?"),
+    ("all_taps_affected", "Are all taps in the property affected?"),
+    ("neighbours_affected", "Do you know if your neighbours are also affected?"),
+    ("water_meter_checked", "Have you checked your water meter to see whether it has been turned off?"),
+    ("pressure_all_taps_affected", "Are all taps in the property affected?"),
+    ("pressure_neighbours_affected", "Do you know if your neighbours are also affected?"),
+    ("pressure_water_meter_checked", "Have you checked your water meter to see whether it has been turned off?"),
+    ("pressure_still_usable", "Can you still cook/clean/bathe with this level of pressure?"),
+    ("tainted_all_taps_affected", "Are all taps in the property affected?"),
+    ("tainted_neighbours_affected", "Do you know if your neighbours are also affected?"),
+    ("flush_test_conducted", "Have you conducted a flush test?"),
+    ("non_leak_fault_type", "What is the type of fault?"),
+    ("non_leak_private_water_leak", "Is there a private water leak?"),
+    ("non_leak_meter_box_footpath", "Is the meter box/hydrant located in the footpath?"),
+    ("non_leak_safety_hazards", "Is this fault causing any safety hazards or property damage?"),
+    ("wastewater_fault_type", "What sort of wastewater fault will our crew be dealing with?"),
+    ("overflow_source", "Where is the overflow coming from?"),
+    ("overflow_raw_sewage", "Is there raw sewage overflowing?"),
+    ("overflow_stormwater", "Is it flowing to any stormwater drains/beaches/streams?"),
+    ("overflow_access_issues", "Are there any access issues, e.g. locked gates and/or dogs?"),
+    ("overflow_internal_plumbing", "Is your internal plumbing affected?"),
+    ("overflow_plumber_contacted", "Have you contacted a plumber/drainlayer?"),
+    ("overflow_odour", "Is there any odour to this overflow?"),
+    ("overflow_property_damage", "Is this causing any property damage?"),
+    ("odour_overflow_signs", "Are there any signs of an overflow that may cause this odour?"),
+    ("odour_source", "Where is the odour originating from?"),
+    ("odour_access_issues", "Are there any access issues, e.g. locked gates and/or dogs?"),
+    ("odour_frequency", "Is the odour intermittent or constant?"),
+    ("manhole_overflow", "Is the manhole currently overflowing?"),
+    ("manhole_open", "Is the manhole currently open?"),
+    ("manhole_haunching_cracked", "Is the concrete (haunching) around the manhole cracked?"),
+    ("blockage_effect", "Is this blockage causing any overflow or odour?"),
+    ("blockage_plumber_visited", "Has a plumber/drainlayer been out to investigate?"),
+    ("blockage_cctv", "Has the blockage been recorded with CCTV?"),
+    ("blockage_internal_plumbing", "Is this blockage causing any internal plumbing issues?"),
+]
+
+EMAIL_ANSWER_LABELS = {
+    "yes": "Yes",
+    "no": "No",
+    "constant": "Constant",
+    "intermittent": "Intermittent",
+    "not-applicable": "Not Applicable",
+}
+
+EMAIL_FIELD_ANSWER_LABELS = {
+    "relationship_to_property": {
+        "owner": "Owner",
+        "tenant": "Tenant",
+        "property-manager": "Property manager",
+        "passerby": "Passerby",
+    },
+    "fault_type": {
+        "water": "Water",
+        "wastewater": "Wastewater",
+        "stormwater": "Stormwater",
+        "reinstatement": "Reinstatement",
+        "reimbursement": "Reimbursement",
+    },
+    "water_fault_type": {
+        "water-leak": "Water leak",
+        "no-water": "No water",
+        "water-pressure": "Water pressure",
+        "discoloured-tainted-water": "Discoloured/tainted water",
+        "non-leak": "Non-leak",
+    },
+    "water_leak_location": {
+        "meter-box-road": "Between the water meter box and the road",
+        "inside-meter-box": "Inside the water meter box",
+        "meter-box-house": "Between the water meter box and the house",
+    },
+    "water_leak_rate": {
+        "half-kitchen-tap": "Like a kitchen tap on half",
+        "full-kitchen-tap": "Like a kitchen tap on full",
+        "garden-hose": "Like a garden hose",
+        "fire-hydrant": "Like a fire hydrant",
+    },
+    "non_leak_fault_type": {
+        "faulty-water-meter-gate-valve": "Faulty gate valve",
+        "damaged-missing-meter-hydrant-lid": "Damaged/missing meter/hydrant lid",
+        "missing-buried-asset": "Missing/buried asset",
+        "faulty-meter": "Faulty meter",
+        "illegal-connection": "Illegal connection",
+        "illegal-hydrant-standpipe-use": "Illegal hydrant/standpipe use",
+        "graffiti": "Graffiti",
+        "tanker-filling-station-issue": "Tanker filling station issue",
+        "reinstatement": "Reinstatement",
+        "hydrant-marking": "Hydrant marking",
+    },
+    "wastewater_fault_type": {
+        "overflow": "Overflow",
+        "odour": "Odour",
+        "manhole": "Manhole",
+        "blockage": "Blockage",
+    },
+    "overflow_source": {
+        "gully-trap": "Gully trap - the drain next to the house",
+        "manhole": "Manhole",
+    },
+    "odour_source": {
+        "gully-trap": "Gully trap - the drain next to the house",
+        "manhole": "Manhole",
+        "another-location": "Another location",
+    },
+    "blockage_effect": {
+        "overflow": "Overflow",
+        "odour": "Odour",
+    },
+}
+
+
+def get_email_answer(field_name, answer):
+    answer_labels = EMAIL_FIELD_ANSWER_LABELS.get(field_name, {})
+    return answer_labels.get(answer, EMAIL_ANSWER_LABELS.get(answer, answer))
+
+
+def get_email_question_answers(report):
+    answers = []
+    for field_name, question in EMAIL_QUESTION_LABELS:
+        answer = report.get(field_name, "")
+        if not answer:
+            continue
+        answers.append(f"{question}: {get_email_answer(field_name, answer)}")
+    return answers
+
+
+def get_email_address(report):
+    address = report.get("formatted_address", "")
+    if address:
+        return address
+    street_address = " ".join(
+        part for part in (report.get("house_number", ""), report.get("street_name", "")) if part
+    )
+    return ", ".join(
+        part
+        for part in (street_address, report.get("suburb", ""), report.get("postcode", ""))
+        if part
+    )
+
+
 def send_email(report, report_id):
     # Email Water and Wastewater reports only if SES is enabled.
     if report["fault_type"] not in ["water", "wastewater"]:
@@ -326,14 +472,25 @@ def send_email(report, report_id):
         return
 
     email_text = "Fault report " + report_id + "\n\n"
+    email_text += "Customer Details\n"
     email_text += f"First name: {report['first_name']}\n"
     email_text += f"Last name: {report['last_name']}\n"
     email_text += f"Phone number: {report['phone_number']}\n"
     email_text += f"Email address: {report['email_address']}\n"
-    email_text += f"Fault type: {report['fault_type']}\n"
+    email_text += (
+        "Relationship to property: "
+        + get_email_answer("relationship_to_property", report["relationship_to_property"])
+        + "\n"
+    )
+    email_text += f"Address: {get_email_address(report)}\n"
+    email_text += "\nFault Details\n"
+    email_text += f"Type: {get_email_answer('fault_type', report['fault_type'])}\n"
     email_text += f"Priority: {report['priority'] or 'Not assigned'}\n"
-    email_text += f"Fault Code: {report['fault_code']}\n"
-    email_text += f"Fault details: {report['fault_details']}\n"
+    email_text += f"Code: {report['fault_code']}\n"
+
+    email_text += "\nQuestions and answers:\n"
+    email_text += "\n".join(get_email_question_answers(report))
+    email_text += f"\n\nDetails: {report['fault_details']}\n"
 
     recipient = os.getenv("FAULT_EMAIL_RECIPIENT", "shane.desouza@water.co.nz")
     sender = os.getenv("SES_SENDER_EMAIL", recipient)

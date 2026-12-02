@@ -7,7 +7,14 @@ from pathlib import Path
 from urllib.parse import urlencode
 from unittest.mock import patch
 
-from app import CALCULATED_FIELDS, FIELDS, get_priority_and_fault_code, make_database
+from app import (
+    CALCULATED_FIELDS,
+    EMAIL_QUESTION_LABELS,
+    FIELDS,
+    get_priority_and_fault_code,
+    make_database,
+    send_email,
+)
 from lambda_function import lambda_handler, submitted_times
 
 
@@ -218,7 +225,136 @@ class FaultReportTests(unittest.TestCase):
         self.assertEqual(saved, ("P1", "FWNW"))
         email_body = ses_client.return_value.send_email.call_args.kwargs["Message"]["Body"]["Text"]["Data"]
         self.assertIn("Priority: P1\n", email_body)
-        self.assertIn("Fault Code: FWNW\n", email_body)
+        self.assertIn("Code: FWNW\n", email_body)
+
+    def test_water_email_includes_answered_questions_and_leaves_fault_details_empty(self):
+        report = {field: "" for field in FIELDS}
+        report.update(
+            {
+                "first_name": "Shane",
+                "last_name": "Desouza",
+                "phone_number": "0212345678",
+                "email_address": "shane@example.com",
+                "relationship_to_property": "owner",
+                "formatted_address": "12 Example Road, Auckland",
+                "fault_type": "water",
+                "priority": "P2",
+                "fault_code": "FWWL",
+                "water_fault_type": "water-leak",
+                "water_leak_location": "meter-box-house",
+                "water_leak_gate_valve_can_turn_off": "no",
+                "water_leak_rate": "garden-hose",
+                "water_leak_access_issues": "yes",
+                "water_leak_property_damage": "no",
+            }
+        )
+
+        with patch.dict("os.environ", {"SES_ENABLED": "true"}):
+            with patch("app.boto3.client") as ses_client:
+                send_email(report, "test-water")
+
+        email_body = ses_client.return_value.send_email.call_args.kwargs["Message"]["Body"]["Text"]["Data"]
+        self.assertIn(
+            "Customer Details\nFirst name: Shane\nLast name: Desouza\n"
+            "Phone number: 0212345678\nEmail address: shane@example.com\n"
+            "Relationship to property: Owner\nAddress: 12 Example Road, Auckland\n",
+            email_body,
+        )
+        self.assertIn(
+            "\nFault Details\nType: Water\nPriority: P2\nCode: FWWL\n\n"
+            "Questions and answers:\n",
+            email_body,
+        )
+        for answer in (
+            "What sort of water fault will our crew be dealing with?: Water leak",
+            "Where is this leak coming from?: Between the water meter box and the house",
+            "Are you able to turn off the water using the gate valve?: No",
+            "How much water is currently leaking?: Like a garden hose",
+            "Are there any access issues, e.g. locked gates and/or dogs?: Yes",
+            "Is this leak causing any property damage?: No",
+        ):
+            self.assertIn(answer, email_body)
+        self.assertIn("\n\nDetails: \n", email_body)
+        self.assertLess(email_body.index("Customer Details"), email_body.index("Fault Details"))
+        self.assertLess(email_body.index("Fault Details"), email_body.index("Questions and answers:"))
+        self.assertLess(email_body.index("Questions and answers:"), email_body.index("Details:"))
+        self.assertNotIn("Is there raw sewage overflowing?", email_body)
+
+    def test_wastewater_email_includes_question_answers_and_fault_details(self):
+        report = {field: "" for field in FIELDS}
+        report.update(
+            {
+                "first_name": "Shane",
+                "last_name": "Desouza",
+                "phone_number": "0212345678",
+                "email_address": "shane@example.com",
+                "relationship_to_property": "owner",
+                "formatted_address": "12 Example Road, Auckland",
+                "fault_type": "wastewater",
+                "priority": "P1",
+                "fault_code": "FDOF",
+                "fault_details": "Sewage is flowing toward a stormwater drain.",
+                "wastewater_fault_type": "overflow",
+                "overflow_source": "gully-trap",
+                "overflow_raw_sewage": "yes",
+                "overflow_stormwater": "yes",
+                "overflow_access_issues": "no",
+                "overflow_internal_plumbing": "yes",
+                "overflow_plumber_contacted": "no",
+                "overflow_odour": "constant",
+                "overflow_property_damage": "no",
+            }
+        )
+
+        with patch.dict("os.environ", {"SES_ENABLED": "true"}):
+            with patch("app.boto3.client") as ses_client:
+                send_email(report, "test-wastewater")
+
+        email_body = ses_client.return_value.send_email.call_args.kwargs["Message"]["Body"]["Text"]["Data"]
+        self.assertIn(
+            "Type: Wastewater\nPriority: P1\nCode: FDOF\n\n"
+            "Questions and answers:\n",
+            email_body,
+        )
+        for answer in (
+            "What sort of wastewater fault will our crew be dealing with?: Overflow",
+            "Where is the overflow coming from?: Gully trap - the drain next to the house",
+            "Is there raw sewage overflowing?: Yes",
+            "Is it flowing to any stormwater drains/beaches/streams?: Yes",
+            "Are there any access issues, e.g. locked gates and/or dogs?: No",
+            "Is your internal plumbing affected?: Yes",
+            "Have you contacted a plumber/drainlayer?: No",
+            "Is there any odour to this overflow?: Constant",
+            "Is this causing any property damage?: No",
+        ):
+            self.assertIn(answer, email_body)
+        self.assertIn(
+            "\n\nDetails: Sewage is flowing toward a stormwater drain.\n",
+            email_body,
+        )
+        self.assertLess(email_body.index("Is this causing any property damage?: No"), email_body.index("Details:"))
+
+    def test_email_question_labels_cover_report_fields(self):
+        question_fields = {field for field, _ in EMAIL_QUESTION_LABELS}
+        non_question_fields = {
+            "first_name",
+            "last_name",
+            "phone_number",
+            "email_address",
+            "relationship_to_property",
+            "formatted_address",
+            "fault_type",
+            "fault_details",
+            "priority",
+            "fault_code",
+            "address_latitude",
+            "address_longitude",
+            "house_number",
+            "street_name",
+            "suburb",
+            "postcode",
+        }
+        self.assertEqual(question_fields, set(FIELDS) - non_question_fields)
 
     def test_unlisted_non_leak_fault_has_no_priority(self):
         report = self.base_report("water")

@@ -125,6 +125,10 @@ If `SES_ENABLED` is `true` and the fault is Water or Wastewater, Lambda calls
 Amazon SES sends the notification to the configured recipient. If email
 delivery fails, the DynamoDB report remains saved and Lambda logs the email
 error.
+The email groups the customer's contact information and fault address under
+**Customer Details**. Under **Fault Details**, it includes the fault type,
+priority, code, answered fault questions, and the customer's fault details. If
+no fault details were entered, the Details line is left empty.
 
 ### 8. Lambda returns the result
 
