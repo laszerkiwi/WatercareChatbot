@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 from unittest.mock import patch
 
-from app import FIELDS, make_database
+from app import CALCULATED_FIELDS, FIELDS, get_priority_and_fault_code, make_database
 from lambda_function import lambda_handler, submitted_times
 
 
@@ -82,7 +82,168 @@ class FaultReportTests(unittest.TestCase):
     def test_frontend_fields_match_backend_report_schema(self):
         frontend = Path(__file__).with_name("chatbot.html").read_text(encoding="utf-8")
         frontend_fields = set(re.findall(r'\bname=["\']([^"\']+)["\']', frontend)) - {"viewport"}
-        self.assertEqual(frontend_fields, set(FIELDS))
+        self.assertEqual(frontend_fields, set(FIELDS) - set(CALCULATED_FIELDS))
+
+    def test_priority_and_fault_code_rules(self):
+        cases = [
+            (
+                {"fault_type": "water", "water_fault_type": "water-leak",
+                 "water_leak_property_damage": "yes", "water_leak_location": "meter-box-house",
+                 "water_leak_gate_valve_can_turn_off": "yes", "water_leak_rate": "half-kitchen-tap"},
+                ("P1", "FWWL"),
+            ),
+            (
+                {"fault_type": "water", "water_fault_type": "water-leak",
+                 "water_leak_property_damage": "no", "water_leak_location": "meter-box-house",
+                 "water_leak_gate_valve_can_turn_off": "no", "water_leak_rate": "fire-hydrant"},
+                ("P2", "FWWL"),
+            ),
+            (
+                {"fault_type": "water", "water_fault_type": "water-leak",
+                 "water_leak_property_damage": "no", "water_leak_location": "meter-box-road",
+                 "water_leak_rate": "fire-hydrant"},
+                ("P1", "FWWL"),
+            ),
+            (
+                {"fault_type": "water", "water_fault_type": "no-water",
+                 "neighbours_affected": "yes"},
+                ("P1", "FWNW"),
+            ),
+            (
+                {"fault_type": "water", "water_fault_type": "water-pressure",
+                 "pressure_still_usable": "no", "pressure_neighbours_affected": "yes"},
+                ("P1", "FWUP"),
+            ),
+            (
+                {"fault_type": "water", "water_fault_type": "water-pressure",
+                 "pressure_still_usable": "yes", "pressure_neighbours_affected": "yes"},
+                ("P4", "FWUP"),
+            ),
+            (
+                {"fault_type": "water", "water_fault_type": "discoloured-tainted-water",
+                 "tainted_neighbours_affected": "no"},
+                ("P2", "FWQU"),
+            ),
+            (
+                {"fault_type": "water", "water_fault_type": "non-leak",
+                 "non_leak_fault_type": "faulty-water-meter-gate-valve",
+                 "non_leak_private_water_leak": "no"},
+                ("P5", "FWNL"),
+            ),
+            (
+                {"fault_type": "water", "water_fault_type": "non-leak",
+                 "non_leak_fault_type": "illegal-connection"},
+                ("", "FWNL"),
+            ),
+            (
+                {"fault_type": "water", "water_fault_type": "non-leak",
+                 "non_leak_fault_type": "damaged-missing-meter-hydrant-lid",
+                 "non_leak_meter_box_footpath": "yes"},
+                ("P2", "FWNL"),
+            ),
+            (
+                {"fault_type": "water", "water_fault_type": "non-leak",
+                 "non_leak_fault_type": "faulty-water-meter-gate-valve",
+                 "non_leak_private_water_leak": "yes", "water_leak_property_damage": "no",
+                 "water_leak_location": "meter-box-house",
+                 "water_leak_gate_valve_can_turn_off": "yes", "water_leak_rate": "fire-hydrant"},
+                ("P4", "FWWL"),
+            ),
+            (
+                {"fault_type": "wastewater", "wastewater_fault_type": "overflow",
+                 "overflow_stormwater": "yes"},
+                ("P1", "FDOF"),
+            ),
+            (
+                {"fault_type": "wastewater", "wastewater_fault_type": "odour",
+                 "odour_overflow_signs": "no", "odour_frequency": "constant"},
+                ("P4", "FDSM"),
+            ),
+            (
+                {"fault_type": "wastewater", "wastewater_fault_type": "odour",
+                 "odour_overflow_signs": "yes", "overflow_stormwater": "no"},
+                ("P2", "FDOF"),
+            ),
+            (
+                {"fault_type": "wastewater", "wastewater_fault_type": "blockage",
+                 "blockage_effect": "overflow", "overflow_stormwater": "yes"},
+                ("P1", "FDOF"),
+            ),
+            (
+                {"fault_type": "wastewater", "wastewater_fault_type": "blockage",
+                 "blockage_effect": "odour", "odour_overflow_signs": "yes",
+                 "overflow_stormwater": "yes"},
+                ("P1", "FDOF"),
+            ),
+            (
+                {"fault_type": "wastewater", "wastewater_fault_type": "manhole",
+                 "manhole_overflow": "no", "manhole_open": "yes"},
+                ("P1", "FDMU"),
+            ),
+            (
+                {"fault_type": "wastewater", "wastewater_fault_type": "manhole",
+                 "manhole_overflow": "yes", "overflow_stormwater": "no"},
+                ("P2", "FDOF"),
+            ),
+        ]
+
+        for values, expected in cases:
+            with self.subTest(values=values):
+                report = {field: "" for field in FIELDS}
+                report.update(values)
+                self.assertEqual(get_priority_and_fault_code(report), expected)
+
+    def test_priority_and_fault_code_are_saved_and_emailed(self):
+        report = self.base_report("water")
+        report.update(
+            {
+                "fault_details": "No water.",
+                "water_fault_type": "no-water",
+                "all_taps_affected": "yes",
+                "neighbours_affected": "yes",
+                "water_meter_checked": "no",
+            }
+        )
+        with patch.dict("os.environ", {"SES_ENABLED": "true"}):
+            with patch("app.boto3.client") as ses_client:
+                response = self.post(report, headers={"Accept": "application/json"})
+
+        self.assertEqual(response["statusCode"], 200)
+        report_id = json.loads(response["body"])["report_id"]
+        with sqlite3.connect(self.database) as database:
+            saved = database.execute(
+                "SELECT priority, fault_code FROM fault_reports WHERE id = ?",
+                (report_id,),
+            ).fetchone()
+        self.assertEqual(saved, ("P1", "FWNW"))
+        email_body = ses_client.return_value.send_email.call_args.kwargs["Message"]["Body"]["Text"]["Data"]
+        self.assertIn("Priority: P1\n", email_body)
+        self.assertIn("Fault Code: FWNW\n", email_body)
+
+    def test_unlisted_non_leak_fault_has_no_priority(self):
+        report = self.base_report("water")
+        report.update(
+            {
+                "fault_details": "Illegal connection.",
+                "water_fault_type": "non-leak",
+                "non_leak_fault_type": "illegal-connection",
+                "non_leak_safety_hazards": "no",
+            }
+        )
+        with patch.dict("os.environ", {"SES_ENABLED": "true"}):
+            with patch("app.boto3.client") as ses_client:
+                response = self.post(report, headers={"Accept": "application/json"})
+
+        self.assertEqual(response["statusCode"], 200)
+        report_id = json.loads(response["body"])["report_id"]
+        with sqlite3.connect(self.database) as database:
+            saved = database.execute(
+                "SELECT priority, fault_code FROM fault_reports WHERE id = ?",
+                (report_id,),
+            ).fetchone()
+        self.assertEqual(saved, ("", "FWNL"))
+        email_body = ses_client.return_value.send_email.call_args.kwargs["Message"]["Body"]["Text"]["Data"]
+        self.assertIn("Priority: Not assigned\n", email_body)
 
     def test_invalid_email_is_rejected_without_saving(self):
         report = self.base_report()
