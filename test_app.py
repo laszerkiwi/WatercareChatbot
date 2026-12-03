@@ -5,17 +5,20 @@ import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import urlencode
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app import (
     CALCULATED_FIELDS,
     EMAIL_QUESTION_LABELS,
     FIELDS,
+    chat_assistant,
+    get_required_fields,
     get_priority_and_fault_code,
     make_database,
     send_email,
 )
-from lambda_function import lambda_handler, submitted_times
+from bedrock_service import BedrockConfigurationError, BedrockService
+from lambda_function import assistant_submitted_times, lambda_handler, submitted_times
 
 
 def api_event(method="GET", path="/", body=None, headers=None, query=None, source_ip="203.0.113.10"):
@@ -35,6 +38,7 @@ class FaultReportTests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.database = Path(self.temp_dir.name) / "reports.sqlite3"
         submitted_times.clear()
+        assistant_submitted_times.clear()
         self.environment = patch.dict(
             "os.environ",
             {
@@ -65,6 +69,25 @@ class FaultReportTests(unittest.TestCase):
             "fault_details": "",
         }
 
+    def assistant_chat_payload(self, message):
+        current_fields = {
+            field: ""
+            for field in FIELDS
+            if field not in CALCULATED_FIELDS
+        }
+        current_fields.update(self.base_report("water"))
+        return {
+            "message": message,
+            "question_field": "",
+            "current_fields": current_fields,
+            "field_schema": [{
+                "name": "fault_details",
+                "label": "Tell us what happened",
+                "type": "textarea",
+                "options": [],
+            }],
+        }
+
     def post(self, report, headers=None, source_ip="203.0.113.10"):
         return lambda_handler(
             api_event(
@@ -85,6 +108,468 @@ class FaultReportTests(unittest.TestCase):
         result = json.loads(response["body"])
         self.assertTrue(result["success"])
         self.assertTrue(result["report_id"])
+
+    def test_conversation_extraction_rejects_calculated_fields_in_input(self):
+        event = api_event(
+            "POST",
+            "/api/assistant/extract",
+            json.dumps({
+                "answer": "A leak",
+                "current_fields": {**self.base_report("water"), "priority": "P1"},
+                "field_schema": [{
+                    "name": "fault_details",
+                    "label": "Fault details",
+                    "type": "textarea",
+                    "options": [],
+                }],
+            }),
+            {"content-type": "application/json"},
+        )
+        with patch("app.boto3.client") as bedrock_client:
+            result = lambda_handler(event, None)
+
+        self.assertEqual(result["statusCode"], 400)
+        bedrock_client.assert_not_called()
+
+    def test_conversation_extraction_rejects_invalid_bedrock_configuration(self):
+        request = {
+            "answer": "There is a water leak.",
+            "question": "",
+            "current_fields": {
+                **self.base_report("water"),
+                "water_fault_type": "",
+            },
+            "field_schema": [{
+                "name": "water_fault_type",
+                "label": "Water fault type",
+                "type": "select",
+                "options": [{"value": "water-leak", "label": "Water leak"}],
+            }],
+        }
+        event = api_event(
+            "POST",
+            "/api/assistant/extract",
+            json.dumps(request),
+            {"content-type": "application/json"},
+        )
+        with patch.dict(
+            "os.environ",
+            {"BEDROCK_MODEL_ID": "test-model", "AI_MAX_TOKENS": "invalid"},
+            clear=True,
+        ):
+            result = lambda_handler(event, None)
+
+        self.assertEqual(result["statusCode"], 503)
+
+    def test_bedrock_service_uses_configured_model_and_parses_json(self):
+        client = Mock()
+        output_schema = {
+            "type": "object",
+            "properties": {
+                "fault_type": {"type": "string"},
+                "water_fault_type": {"type": "string"},
+                "wastewater_fault_type": {"type": "string"},
+                "answers": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": False,
+                },
+            },
+            "required": [
+                "fault_type",
+                "water_fault_type",
+                "wastewater_fault_type",
+                "answers",
+            ],
+            "additionalProperties": False,
+        }
+        response_body = {
+            "fault_type": "water",
+            "water_fault_type": "water-leak",
+            "wastewater_fault_type": "",
+            "answers": {},
+        }
+        client.converse.return_value = {
+            "output": {
+                "message": {
+                    "content": [{"text": json.dumps(response_body)}]
+                }
+            }
+        }
+        with patch.dict(
+            "os.environ",
+            {
+                "BEDROCK_MODEL_ID": "anthropic.test-model",
+                "AI_MAX_TOKENS": "256",
+                "AI_TEMPERATURE": "0.2",
+            },
+            clear=True,
+        ):
+            service = BedrockService(client=client)
+            result = service.generate_json(
+                "system prompt",
+                {"message": "A leak"},
+                output_schema,
+            )
+
+        self.assertEqual(result, response_body)
+        client.converse.assert_called_once_with(
+            modelId="anthropic.test-model",
+            system=[{"text": "system prompt"}],
+            messages=[{
+                "role": "user",
+                "content": [{"text": '{"message": "A leak"}'}],
+            }],
+            inferenceConfig={"temperature": 0.2, "maxTokens": 256},
+            outputConfig={
+                "textFormat": {
+                    "type": "json_schema",
+                    "structure": {
+                        "jsonSchema": {
+                            "name": "watercare_assistant_response",
+                            "description": (
+                                "Extract explicit report values into the "
+                                "Watercare assistant response structure."
+                            ),
+                            "schema": json.dumps(output_schema),
+                        },
+                    },
+                },
+            },
+        )
+
+    def test_bedrock_service_requires_valid_configuration(self):
+        with patch.dict(
+            "os.environ",
+            {"BEDROCK_MODEL_ID": "test-model", "AI_MAX_TOKENS": "0"},
+            clear=True,
+        ):
+            with self.assertRaises(BedrockConfigurationError):
+                BedrockService(client=Mock())
+
+    def test_bedrock_service_requires_configured_model_id(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(BedrockConfigurationError):
+                BedrockService(client=Mock())
+
+    def test_bedrock_service_creates_runtime_client_in_configured_region(self):
+        with patch.dict(
+            "os.environ",
+            {
+                "AI_REGION": "us-east-1",
+                "BEDROCK_MODEL_ID": "us.anthropic.claude-sonnet-5-5",
+            },
+            clear=True,
+        ):
+            with patch("bedrock_service.boto3.client") as client_factory:
+                service = BedrockService()
+
+        self.assertEqual(
+            service.model_id,
+            "us.anthropic.claude-sonnet-5-5",
+        )
+        client_factory.assert_called_once()
+        args, kwargs = client_factory.call_args
+        self.assertEqual(args, ("bedrock-runtime",))
+        self.assertEqual(kwargs["region_name"], "us-east-1")
+        self.assertEqual(kwargs["config"].read_timeout, 120)
+
+    def test_chat_api_returns_reply_and_extracted_data(self):
+        event = api_event(
+            "POST",
+            "/api/chat",
+            json.dumps(self.assistant_chat_payload(
+                "Water pouring out beside meter box"
+            )),
+            {"content-type": "application/json"},
+        )
+        with patch("lambda_function.chat_assistant") as assistant:
+            assistant.return_value = {
+                "reply": "Where is the leak located?",
+                "extracted_data": {
+                    "fault_type": "water",
+                    "water_fault_type": "water-leak",
+                },
+                "next_missing_field": "water_leak_location",
+            }
+            result = lambda_handler(event, None)
+
+        self.assertEqual(result["statusCode"], 200)
+        self.assertEqual(
+            json.loads(result["body"]),
+            {
+                "reply": "Where is the leak located?",
+                "extracted_data": {
+                    "fault_type": "water",
+                    "water_fault_type": "water-leak",
+                },
+                "next_missing_field": "water_leak_location",
+            },
+        )
+
+    def test_chat_api_rejects_calculated_fields_from_model(self):
+        event = api_event(
+            "POST",
+            "/api/chat",
+            json.dumps(self.assistant_chat_payload("A water leak")),
+            {"content-type": "application/json"},
+        )
+        with patch.dict("os.environ", {"BEDROCK_MODEL_ID": "test-model"}):
+            with patch("app.BedrockService") as bedrock_service:
+                bedrock_service.return_value.generate_json.return_value = {
+                    "fault_type": "water",
+                    "water_fault_type": "",
+                    "wastewater_fault_type": "",
+                    "answers": {"priority": "P1"},
+                }
+                result = lambda_handler(event, None)
+
+        self.assertEqual(result["statusCode"], 502)
+        self.assertNotIn("priority", json.loads(result["body"]))
+        bedrock_service.return_value.generate_json.assert_called_once()
+
+    def test_chat_api_requires_json_and_only_accepts_message(self):
+        non_json_event = api_event(
+            "POST",
+            "/api/chat",
+            "message=water+leak",
+            {"content-type": "application/x-www-form-urlencoded"},
+        )
+        invalid_json_event = api_event(
+            "POST",
+            "/api/chat",
+            json.dumps({"message": "A leak", "priority": "P1"}),
+            {"content-type": "application/json"},
+        )
+
+        non_json_result = lambda_handler(non_json_event, None)
+        invalid_json_result = lambda_handler(invalid_json_event, None)
+
+        self.assertEqual(non_json_result["statusCode"], 415)
+        self.assertEqual(invalid_json_result["statusCode"], 400)
+
+    def test_required_fields_api_uses_conditional_python_rules(self):
+        report = self.base_report("water")
+        report.update({
+            "water_fault_type": "water-leak",
+            "fault_details": "Water is leaking by the meter.",
+            "water_leak_access_issues": "no",
+            "water_leak_property_damage": "no",
+        })
+        event = api_event(
+            "POST",
+            "/api/required-fields",
+            json.dumps(report),
+            {"content-type": "application/json"},
+        )
+
+        result = lambda_handler(event, None)
+
+        self.assertEqual(result["statusCode"], 200)
+        self.assertEqual(
+            json.loads(result["body"])["missing_fields"],
+            ["water_leak_location", "water_leak_rate"],
+        )
+
+    def test_chat_assistant_uses_rules_for_next_field_then_asks_claude_to_phrase_it(self):
+        report = {field: "" for field in FIELDS}
+        report.update(self.base_report("water"))
+        report.update({
+            "water_fault_type": "",
+            "fault_details": "Water pouring out beside the meter box.",
+            "water_leak_access_issues": "no",
+            "water_leak_property_damage": "no",
+        })
+        field_schema = [
+            {
+                "name": "water_fault_type",
+                "label": "What sort of water fault?",
+                "type": "select",
+                "options": [
+                    {"value": "water-leak", "label": "Water leak"},
+                ],
+            },
+            {
+                "name": "fault_details",
+                "label": "Tell us what happened",
+                "type": "textarea",
+                "options": [],
+            },
+            {
+                "name": "water_leak_location",
+                "label": "Where is the leak located?",
+                "type": "select",
+                "options": [
+                    {"value": "meter-box-road", "label": "Between the meter and road"},
+                    {"value": "inside-meter-box", "label": "Inside the meter box"},
+                ],
+            },
+        ]
+
+        with patch("app.BedrockService") as bedrock_service:
+            bedrock_service.return_value.generate_json.return_value = {
+                "fault_type": "water",
+                "water_fault_type": "water-leak",
+                "wastewater_fault_type": "",
+                "answers": {
+                    "fault_details": "",
+                    "water_leak_location": "",
+                },
+            }
+            with patch(
+                "app.get_required_fields",
+                wraps=get_required_fields,
+            ) as required_fields:
+                result = chat_assistant(
+                    "Water pouring out beside the meter box.",
+                    report,
+                    field_schema,
+                )
+
+        self.assertEqual(result["next_missing_field"], "water_leak_location")
+        self.assertEqual(result["reply"], "Where is the leak located?")
+        self.assertEqual(
+            result["extracted_data"],
+            {"water_fault_type": "water-leak"},
+        )
+        required_fields.assert_called_once()
+        self.assertEqual(
+            bedrock_service.return_value.generate_json.call_args.kwargs["user_payload"]["customer_message"],
+            "Water pouring out beside the meter box.",
+        )
+        self.assertEqual(
+            bedrock_service.return_value.generate_json.call_count,
+            1,
+        )
+        self.assertEqual(
+            bedrock_service.return_value.generate_json.call_args.kwargs["output_schema"][
+                "required"
+            ],
+            [
+                "fault_type",
+                "water_fault_type",
+                "wastewater_fault_type",
+                "answers",
+            ],
+        )
+        output_schema = bedrock_service.return_value.generate_json.call_args.kwargs[
+            "output_schema"
+        ]
+        self.assertEqual(
+            set(output_schema["properties"]),
+            {
+                "fault_type",
+                "water_fault_type",
+                "wastewater_fault_type",
+                "answers",
+            },
+        )
+        self.assertEqual(
+            set(output_schema["properties"]["answers"]["properties"]),
+            {"fault_details", "water_leak_location"},
+        )
+        self.assertFalse(output_schema["additionalProperties"])
+        answers_schema = output_schema["properties"]["answers"]
+        self.assertFalse(answers_schema["additionalProperties"])
+
+    def test_conversation_extraction_returns_only_report_fields(self):
+        request = {
+            "answer": "There is a water leak by the meter box.",
+            "question": "",
+            "current_fields": {
+                **self.base_report("water"),
+                "water_fault_type": "",
+            },
+            "field_schema": [
+                {
+                    "name": "water_fault_type",
+                    "label": "What sort of water fault?",
+                    "type": "select",
+                    "options": [
+                        {"value": "water-leak", "label": "Water leak"},
+                        {"value": "no-water", "label": "No water"},
+                    ],
+                },
+                {
+                    "name": "fault_details",
+                    "label": "Fault details",
+                    "type": "textarea",
+                    "options": [],
+                },
+            ],
+        }
+        event = api_event(
+            "POST",
+            "/api/assistant/extract",
+            json.dumps(request),
+            {"content-type": "application/json"},
+        )
+        with patch.dict("os.environ", {"BEDROCK_MODEL_ID": "test-model"}):
+            with patch("app.boto3.client") as bedrock_client:
+                bedrock_client.return_value.converse.return_value = {
+                    "output": {
+                        "message": {
+                            "content": [{
+                                "text": json.dumps({
+                                    "fault_type": "water",
+                                    "water_fault_type": "water-leak",
+                                    "wastewater_fault_type": "",
+                                    "answers": {
+                                        "fault_details": "Leak by the meter box.",
+                                    },
+                                })
+                            }]
+                        }
+                    }
+                }
+                result = lambda_handler(event, None)
+
+        self.assertEqual(result["statusCode"], 200)
+        self.assertEqual(
+            json.loads(result["body"])["fields"],
+            {
+                "water_fault_type": "water-leak",
+                "fault_details": "Leak by the meter box.",
+            },
+        )
+
+    def test_conversation_extraction_cannot_assign_business_decisions(self):
+        request = {
+            "answer": "There is a water leak.",
+            "current_fields": self.base_report("water"),
+            "field_schema": [{
+                "name": "fault_details",
+                "label": "Fault details",
+                "type": "textarea",
+                "options": [],
+            }],
+        }
+        event = api_event(
+            "POST",
+            "/api/assistant/extract",
+            json.dumps(request),
+            {"content-type": "application/json"},
+        )
+        with patch.dict("os.environ", {"BEDROCK_MODEL_ID": "test-model"}):
+            with patch("app.boto3.client") as bedrock_client:
+                bedrock_client.return_value.converse.return_value = {
+                    "output": {
+                        "message": {
+                            "content": [{
+                                "text": (
+                                    '{"fault_type":"water","water_fault_type":"",'
+                                    '"wastewater_fault_type":"",'
+                                    '"answers":{"fault_details":"","priority":"P1",'
+                                    '"fault_code":"FWWL","urgency":"urgent"}}'
+                                )
+                            }]
+                        }
+                    }
+                }
+                result = lambda_handler(event, None)
+
+        self.assertEqual(result["statusCode"], 502)
 
     def test_frontend_fields_match_backend_report_schema(self):
         frontend = Path(__file__).with_name("chatbot.html").read_text(encoding="utf-8")

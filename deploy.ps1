@@ -1,11 +1,14 @@
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($env:BEDROCK_MODEL_ID)) {
+    throw "Set BEDROCK_MODEL_ID to an enabled Bedrock model or inference profile ID before deploying."
+}
 $PackageDir = Join-Path $ProjectRoot '.lambda-package'
 $ZipPath = Join-Path $ProjectRoot 'watercare-chatbot.zip'
 Remove-Item $PackageDir, $ZipPath -Recurse -Force -ErrorAction SilentlyContinue
 New-Item $PackageDir -ItemType Directory | Out-Null
 py -3 -m pip install --platform manylinux2014_x86_64 --python-version 312 --implementation cp --only-binary=:all: --target $PackageDir -r (Join-Path $ProjectRoot 'requirements.txt')
-Copy-Item (Join-Path $ProjectRoot 'app.py'),(Join-Path $ProjectRoot 'lambda_function.py'),(Join-Path $ProjectRoot 'chatbot.html') $PackageDir
+Copy-Item (Join-Path $ProjectRoot 'app.py'),(Join-Path $ProjectRoot 'bedrock_service.py'),(Join-Path $ProjectRoot 'lambda_function.py'),(Join-Path $ProjectRoot 'chatbot.html') $PackageDir
 Compress-Archive -Path (Join-Path $PackageDir '*') -DestinationPath $ZipPath
 $account = aws sts get-caller-identity --query Account --output text
 $googleMapsKeyParameter = "/watercare-chatbot/google-maps-api-key"
@@ -27,7 +30,13 @@ $ErrorActionPreference = 'Stop'
 if ($bucketMissing) { aws s3api create-bucket --bucket $bucket --region us-east-2 --create-bucket-configuration LocationConstraint=us-east-2 }
 aws cloudformation package --template-file (Join-Path $ProjectRoot 'template.yaml') --s3-bucket $bucket --output-template-file (Join-Path $ProjectRoot 'packaged.yaml')
 if ($LASTEXITCODE -ne 0) { throw "CloudFormation package failed." }
-aws cloudformation deploy --template-file (Join-Path $ProjectRoot 'packaged.yaml') --stack-name WatercareChatbotServerless --capabilities CAPABILITY_IAM
+$deployArguments = @(
+    '--template-file', (Join-Path $ProjectRoot 'packaged.yaml'),
+    '--stack-name', 'WatercareChatbotServerless',
+    '--capabilities', 'CAPABILITY_IAM'
+)
+$deployArguments += @('--parameter-overrides', "BedrockModelId=$env:BEDROCK_MODEL_ID")
+aws cloudformation deploy @deployArguments
 if ($LASTEXITCODE -ne 0) { throw "CloudFormation deployment failed. Review the stack events and output above." }
 $api = aws cloudformation describe-stacks --stack-name WatercareChatbotServerless --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text
 $bucket = aws cloudformation describe-stacks --stack-name WatercareChatbotServerless --query "Stacks[0].Outputs[?OutputKey=='WebsiteBucketName'].OutputValue" --output text

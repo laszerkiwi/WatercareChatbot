@@ -1,6 +1,11 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Watercare chatbot AWS API service
+Parameters:
+  BedrockModelId:
+    Type: String
+    MinLength: 1
+    Description: Bedrock model or inference profile ID supplied through BEDROCK_MODEL_ID
 Globals:
   HttpApi:
     CorsConfiguration:
@@ -82,7 +87,7 @@ Resources:
       Handler: lambda_function.lambda_handler
       CodeUri: watercare-chatbot.zip
       MemorySize: 256
-      Timeout: 30
+      Timeout: 150
       Environment:
         Variables:
           REPORTS_TABLE: !Ref ReportsTable
@@ -92,6 +97,11 @@ Resources:
           ALLOWED_WEB_ORIGINS: !Sub 'https://${WebsiteDistribution.DomainName}'
           RATE_LIMIT_REQUESTS: '20'
           RATE_LIMIT_WINDOW_SECONDS: '60'
+          AI_REGION: !Ref AWS::Region
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          AI_MAX_TOKENS: '800'
+          AI_TEMPERATURE: '0'
+          ASSISTANT_RATE_LIMIT_REQUESTS: '40'
       Policies:
         - Statement:
             Effect: Allow
@@ -103,6 +113,22 @@ Resources:
               - ses:SendEmail
             Resource:
               - !Sub 'arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/shane.desouza@water.co.nz'
+        - Statement:
+            Effect: Allow
+            Action:
+              - bedrock:InvokeModel*
+            Resource:
+              - !Sub 'arn:aws:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}'
+              - !Sub 'arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}'
+        - Statement:
+            Effect: Allow
+            Action:
+              - bedrock:InvokeModel*
+            Resource:
+              - 'arn:aws:bedrock:*::foundation-model/*'
+            Condition:
+              StringLike:
+                bedrock:InferenceProfileArn: !Sub 'arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}'
       Events:
         Api:
           Type: HttpApi

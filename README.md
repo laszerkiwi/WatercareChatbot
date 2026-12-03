@@ -41,7 +41,7 @@ directly. CloudFront uses an Origin Access Control to read the files from S3.
 
 The main website files are:
 
-- `chatbot.html`, for the customer fault form.
+- `chatbot.html`, for the standard form and AI-assisted fault report.
 - `favicon.ico`, for the browser icon.
 
 ### 2. The website asks API Gateway for an API operation
@@ -52,6 +52,45 @@ address.
 
 API Gateway does not store the reports or run the business logic itself. It
 passes HTTP requests to **Lambda**.
+
+On page load, customers choose **Standard form** or **AI assistant**. Standard
+form keeps the existing dynamic workflow. In AI assistant mode, customers enter a free-text fault description. Amazon
+Bedrock extracts explicitly stated values into the existing form fields using
+a Claude structured-output JSON schema. The model response has the fixed
+`fault_type`, `water_fault_type`, `wastewater_fault_type`, and `answers` keys;
+`answers` contains values for active form fields. For each turn, `/api/chat`
+merges extracted values with the form state and asks the Python rules engine
+for required fields. The backend displays that field's existing form label as
+the next question. The assistant repeats this process until the required
+values are complete, then submits through the same validation and storage path
+as Standard form. Priority and fault codes continue to be assigned only by
+the Python rules engine; urgency and all other Watercare business rules also
+remain in `app.py`. Claude only extracts and structures customer-provided
+information and cannot choose required fields or the next question.
+
+Bedrock may take up to 90 seconds to compile a structured-output schema the
+first time it is used. The Bedrock client and Lambda execution timeouts allow
+for this; API Gateway HTTP APIs still have a 30-second integration limit, so
+the initial customer request can time out while the schema is being compiled.
+Retrying after compilation should use Bedrock's cached schema.
+
+The Bedrock model is selected at deployment through the required
+`BEDROCK_MODEL_ID` environment variable. The ID is not hardcoded in Python or
+the CloudFormation template. `BedrockService` reads it at runtime, so changing
+models requires configuration only. For the existing `us-east-2` deployment,
+AWS currently lists [Claude Sonnet 5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html)
+through the US inference profile:
+
+```powershell
+$env:BEDROCK_MODEL_ID = 'us.anthropic.claude-sonnet-5-5'
+.\deploy.ps1
+```
+
+The US inference profile may route requests to other US regions. Confirm model
+access and data residency requirements before deployment. `AI_REGION`,
+`AI_MAX_TOKENS`, and `AI_TEMPERATURE` configure the runtime client and response
+generation. The Lambda role is scoped to the configured model or inference
+profile. If Bedrock is unavailable, customers can still use Standard form.
 
 ### 3. Lambda receives the request
 
@@ -206,6 +245,7 @@ Lambda -> Browser JSON response
 - `chatbot.html` - Customer fault-report form.
 - `lambda_function.py` - Receives AWS API Gateway requests.
 - `app.py` - Report fields, validation, DynamoDB, SQLite, and email functions.
+- `bedrock_service.py` - Configures the Bedrock runtime client and JSON inference.
 - `template.yaml` - AWS infrastructure definition.
 - `deploy.ps1` - Builds and deploys the application.
 - `requirements.txt` - Python packages for deployment.
@@ -284,6 +324,96 @@ suburb
 postcode
 fault_type
 ```
+
+### AI assistant
+
+`POST /api/chat` accepts the new message, the collected form values, the active
+form schema, and the field the previous assistant message asked for. The
+backend—not Claude—chooses the next required field:
+
+```json
+{
+  "message": "Water pouring out beside meter box",
+  "question_field": "",
+  "current_fields": {
+    "first_name": "Test",
+    "last_name": "Customer",
+    "email_address": "customer@example.com",
+    "phone_number": "0212345678",
+    "relationship_to_property": "owner",
+    "house_number": "12",
+    "street_name": "Example Street",
+    "suburb": "Example",
+    "postcode": "1010",
+    "fault_type": "water",
+    "water_fault_type": "",
+    "fault_details": ""
+  },
+  "field_schema": [
+    {
+      "name": "water_fault_type",
+      "label": "What sort of water fault?",
+      "type": "select",
+      "options": [
+        {"value": "water-leak", "label": "Water leak"}
+      ]
+    },
+    {
+      "name": "fault_details",
+      "label": "Tell us what happened",
+      "type": "textarea",
+      "options": []
+    },
+    {
+      "name": "water_leak_location",
+      "label": "Where is the leak located?",
+      "type": "select",
+      "options": [
+        {"value": "meter-box-road", "label": "Between the meter and road"},
+        {"value": "inside-meter-box", "label": "Inside the meter box"}
+      ]
+    }
+  ]
+}
+```
+
+```json
+{
+  "reply": "Where is the leak located?",
+  "extracted_data": {
+    "water_fault_type": "water-leak"
+  },
+  "next_missing_field": "water_leak_location"
+}
+```
+
+The endpoint accepts messages up to 1000 characters and uses the assistant
+rate limit. Extracted data is restricted to known report fields; `priority` and
+`fault_code` remain the responsibility of the Python rules engine. The client
+resends current form state on each turn; the backend does not persist customer
+conversation data.
+
+`POST /api/assistant/extract` and `POST /api/required-fields` remain available
+as separate lower-level API operations.
+
+`POST /api/required-fields` accepts a partial report object and returns the
+required values still missing according to the existing Python rules engine:
+the returned list reflects all required fields that are still empty in that
+request, including common contact fields when they have not been provided. If
+only the following values are missing, the response is:
+
+```json
+{
+  "missing_fields": [
+    "water_leak_location",
+    "water_leak_rate"
+  ]
+}
+```
+
+This response depends on the report values already provided. The assistant
+repeats extraction and required-field checks until no required values remain,
+then submits through the regular report endpoint.
 
 Fault type values:
 

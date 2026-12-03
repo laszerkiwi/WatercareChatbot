@@ -75,6 +75,55 @@
             border-bottom: 1px solid #dce7ea;
         }
 
+        body.assistant-mode .tabs {
+            grid-template-columns: repeat(2, 1fr);
+        }
+
+        .mode-picker {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+            margin-top: 24px;
+        }
+
+        .mode-option {
+            min-height: 100px;
+            padding: 18px;
+            border: 1px solid #b9cbd0;
+            border-radius: 8px;
+            background: #fff;
+            color: #17333d;
+            cursor: pointer;
+            font: inherit;
+            font-weight: bold;
+            text-align: left;
+        }
+
+        .mode-option:hover {
+            border-color: #087c87;
+            background: #eef7f8;
+        }
+
+        .mode-option span {
+            display: block;
+            margin-top: 6px;
+            color: #526a72;
+            font-size: 14px;
+            font-weight: normal;
+        }
+
+        .change-mode {
+            margin: 0 0 20px;
+            padding: 0;
+            border: 0;
+            background: none;
+            color: #087c87;
+            cursor: pointer;
+            font: inherit;
+            font-weight: bold;
+            text-decoration: underline;
+        }
+
         .tab-button {
             margin: 0;
             padding: 15px 12px;
@@ -102,6 +151,87 @@
 
         .fault-form[hidden] {
             display: none;
+        }
+
+        .assistant-chat[hidden],
+        .mode-picker[hidden],
+        #report-workflow[hidden],
+        .chat-controls[hidden],
+        [data-chat-start][hidden] {
+            display: none;
+        }
+
+        body.assistant-mode .fault-questions {
+            display: none;
+        }
+
+        body.assistant-mode #other-fault-tab[hidden] {
+            display: none;
+        }
+
+        .assistant-chat {
+            margin-top: 24px;
+            padding: 18px;
+            border: 1px solid #c7dadd;
+            border-radius: 10px;
+            background: #f7fafb;
+        }
+
+        .assistant-chat h2 {
+            margin: 0;
+            color: #073c49;
+            font-size: 18px;
+        }
+
+        .chat-log {
+            display: grid;
+            gap: 10px;
+            max-height: 320px;
+            margin: 14px 0;
+            overflow-y: auto;
+        }
+
+        .chat-message {
+            max-width: 90%;
+            margin: 0;
+            padding: 10px 12px;
+            border-radius: 8px;
+            background: #e8f1f3;
+            white-space: pre-line;
+        }
+
+        .chat-message.user {
+            justify-self: end;
+            background: #087c87;
+            color: #fff;
+        }
+
+        .chat-controls {
+            display: flex;
+            gap: 8px;
+        }
+
+        .chat-controls input {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .chat-controls button,
+        .assistant-start {
+            padding: 10px 14px;
+            border: 0;
+            border-radius: 6px;
+            background: #087c87;
+            color: #fff;
+            cursor: pointer;
+            font: inherit;
+            font-weight: bold;
+        }
+
+        .chat-controls button:disabled,
+        .assistant-start:disabled {
+            cursor: wait;
+            opacity: .6;
         }
 
         .notice,
@@ -237,6 +367,10 @@
                 gap: 0;
             }
 
+            .mode-picker {
+                grid-template-columns: 1fr;
+            }
+
             .address-map {
                 height: 220px;
             }
@@ -257,39 +391,52 @@
                 <p class="eyebrow">Watercare fault reports</p>
                 <h1>Report a fault</h1>
                 <p>Choose the type of fault, then complete the questions that apply.</p>
+                <div id="mode-picker" class="mode-picker" role="group" aria-label="Reporting mode">
+                    <button id="choose-standard" class="mode-option" type="button">
+                        Standard form
+                        <span>Complete the existing report form.</span>
+                    </button>
+                    <button id="choose-assistant" class="mode-option" type="button">
+                        AI assistant
+                        <span>Chat through the fault questions step by step.</span>
+                    </button>
+                </div>
             </div>
-            <div class="tabs" role="tablist" aria-label="Fault report type">
-                <button
-                    class="tab-button active"
-                    type="button"
-                    role="tab"
-                    aria-selected="true"
-                    aria-controls="water-form"
-                    data-form="water-form"
-                >
-                    Water
-                </button>
-                <button
-                    class="tab-button"
-                    type="button"
-                    role="tab"
-                    aria-selected="false"
-                    aria-controls="wastewater-form"
-                    data-form="wastewater-form"
-                >
-                    Wastewater
-                </button>
-                <button
-                    class="tab-button"
-                    type="button"
-                    role="tab"
-                    aria-selected="false"
-                    aria-controls="other-form"
-                    data-form="other-form"
-                >
-                    Other faults
-                </button>
-            </div>
+            <div id="report-workflow" hidden>
+                <button id="change-mode" class="change-mode" type="button">Choose another mode</button>
+                <div class="tabs" role="tablist" aria-label="Fault report type">
+                    <button
+                        class="tab-button active"
+                        type="button"
+                        role="tab"
+                        aria-selected="true"
+                        aria-controls="water-form"
+                        data-form="water-form"
+                    >
+                        Water
+                    </button>
+                    <button
+                        class="tab-button"
+                        type="button"
+                        role="tab"
+                        aria-selected="false"
+                        aria-controls="wastewater-form"
+                        data-form="wastewater-form"
+                    >
+                        Wastewater
+                    </button>
+                    <button
+                        id="other-fault-tab"
+                        class="tab-button"
+                        type="button"
+                        role="tab"
+                        aria-selected="false"
+                        aria-controls="other-form"
+                        data-form="other-form"
+                    >
+                        Other faults
+                    </button>
+                </div>
 
             <div class="form-panel">
                 <p class="notice">
@@ -297,8 +444,19 @@
                 </p>
 
                 <form id="water-form" class="fault-form" method="post" action="__API_URL__">
-                    <input type="hidden" name="fault_type" value="water">
                     <div data-report-details></div>
+                    <section class="assistant-chat" hidden aria-label="AI fault assistant">
+                        <h2>AI fault assistant</h2>
+                        <p>Start with a description. The assistant will identify known details and ask for anything required that is still missing.</p>
+                        <div class="chat-log" data-chat-log role="log" aria-live="polite"></div>
+                        <button class="assistant-start" type="button" data-chat-start>Start chat</button>
+                        <div class="chat-controls" hidden>
+                            <input type="text" data-chat-answer maxlength="1000" autocomplete="off" aria-label="Your answer" placeholder="Describe the fault or answer the question">
+                            <button type="button" data-chat-send>Send</button>
+                        </div>
+                    </section>
+                    <div class="fault-questions">
+                    <input type="hidden" name="fault_type" value="water">
                     <label for="water_fault_type">What sort of water fault will our crew be dealing with?</label>
                     <select id="water_fault_type" name="water_fault_type" required>
                         <option value="">Choose a water fault</option>
@@ -484,11 +642,23 @@
                         <textarea id="water_fault_details" name="fault_details" maxlength="1000" rows="5"></textarea>
                     </div>
                     <button type="submit">Submit report</button>
+                    </div>
                 </form>
 
                 <form id="wastewater-form" class="fault-form" method="post" action="__API_URL__" hidden>
-                    <input type="hidden" name="fault_type" value="wastewater">
                     <div data-report-details></div>
+                    <section class="assistant-chat" hidden aria-label="AI fault assistant">
+                        <h2>AI fault assistant</h2>
+                        <p>Start with a description. The assistant will identify known details and ask for anything required that is still missing.</p>
+                        <div class="chat-log" data-chat-log role="log" aria-live="polite"></div>
+                        <button class="assistant-start" type="button" data-chat-start>Start chat</button>
+                        <div class="chat-controls" hidden>
+                            <input type="text" data-chat-answer maxlength="1000" autocomplete="off" aria-label="Your answer" placeholder="Describe the fault or answer the question">
+                            <button type="button" data-chat-send>Send</button>
+                        </div>
+                    </section>
+                    <div class="fault-questions">
+                    <input type="hidden" name="fault_type" value="wastewater">
                     <label for="wastewater_fault_type">What sort of wastewater fault will our crew be dealing with?</label>
                     <select id="wastewater_fault_type" name="wastewater_fault_type" required>
                         <option value="">Choose a wastewater fault</option>
@@ -649,6 +819,7 @@
                         <textarea id="wastewater_fault_details" name="fault_details" maxlength="1000" rows="5"></textarea>
                     </div>
                     <button type="submit">Submit report</button>
+                    </div>
                 </form>
 
                 <form id="other-form" class="fault-form" method="post" action="__API_URL__" hidden>
@@ -662,6 +833,7 @@
                     </select>
                     <button type="submit">Submit report</button>
                 </form>
+            </div>
             </div>
         </section>
     </main>
@@ -888,6 +1060,7 @@
                     form.querySelector('.formatted-address').value = place.formattedAddress || '';
                     form.querySelector('.address-latitude').value = place.location.lat();
                     form.querySelector('.address-longitude').value = place.location.lng();
+                    syncAssistantSharedFields(form);
 
                     map.setCenter(place.location);
                     map.setZoom(17);
@@ -928,6 +1101,292 @@
                 document.querySelectorAll('.fault-form').forEach((form) => {
                     form.hidden = form.id !== button.dataset.form;
                 });
+                updateAssistantVisibility();
+            });
+        });
+
+        const modePicker = document.querySelector('#mode-picker');
+        const reportWorkflow = document.querySelector('#report-workflow');
+        const otherFaultTab = document.querySelector('#other-fault-tab');
+        const assistantSharedFields = [
+            'first_name',
+            'last_name',
+            'phone_number',
+            'email_address',
+            'relationship_to_property',
+            'house_number',
+            'street_name',
+            'suburb',
+            'postcode',
+            'formatted_address',
+            'address_latitude',
+            'address_longitude'
+        ];
+        let reportMode = 'standard';
+
+        function activeReportForm() {
+            return document.querySelector('.fault-form:not([hidden])');
+        }
+
+        function updateAssistantVisibility() {
+            document.querySelectorAll('.assistant-chat').forEach((chat) => {
+                chat.hidden = reportMode !== 'assistant'
+                    || !['water-form', 'wastewater-form'].includes(chat.closest('form').id);
+            });
+        }
+
+        function syncAssistantSharedFields(sourceForm) {
+            if (reportMode !== 'assistant') return;
+
+            assistantSharedFields.forEach((name) => {
+                const source = sourceForm.elements.namedItem(name);
+                if (!source) return;
+                document.querySelectorAll('.fault-form').forEach((targetForm) => {
+                    if (targetForm === sourceForm) return;
+                    const target = targetForm.elements.namedItem(name);
+                    if (target) target.value = source.value;
+                });
+            });
+        }
+
+        document.querySelectorAll('.fault-form').forEach((form) => {
+            form.addEventListener('input', (event) => {
+                if (assistantSharedFields.includes(event.target.name)) {
+                    syncAssistantSharedFields(form);
+                }
+            });
+            form.addEventListener('change', (event) => {
+                if (assistantSharedFields.includes(event.target.name)) {
+                    syncAssistantSharedFields(form);
+                }
+            });
+        });
+
+        function enterMode(mode) {
+            reportMode = mode;
+            modePicker.hidden = true;
+            reportWorkflow.hidden = false;
+            document.body.classList.toggle('assistant-mode', mode === 'assistant');
+            otherFaultTab.hidden = mode === 'assistant';
+            if (mode === 'assistant' && activeReportForm().id === 'other-form') {
+                document.querySelector('[data-form="water-form"]').click();
+            }
+            updateAssistantVisibility();
+            if (mode === 'assistant') {
+                syncAssistantSharedFields(activeReportForm());
+            }
+        }
+
+        document.querySelector('#choose-standard').addEventListener('click', () => {
+            enterMode('standard');
+        });
+        document.querySelector('#choose-assistant').addEventListener('click', () => {
+            enterMode('assistant');
+        });
+        document.querySelector('#change-mode').addEventListener('click', () => {
+            reportMode = 'standard';
+            document.body.classList.remove('assistant-mode');
+            reportWorkflow.hidden = true;
+            modePicker.hidden = false;
+            otherFaultTab.hidden = false;
+            updateAssistantVisibility();
+        });
+
+        function appendChatMessage(form, role, text) {
+            const message = document.createElement('p');
+            message.className = `chat-message ${role}`;
+            message.textContent = text;
+            form.querySelector('[data-chat-log]').appendChild(message);
+            message.scrollIntoView({ block: 'nearest' });
+        }
+
+        function assistantFieldLabel(form, name) {
+            const field = form.elements.namedItem(name);
+            if (!field) return name.replace(/_/g, ' ');
+
+            if (field.id) {
+                const explicitLabel = form.querySelector(`label[for="${field.id}"]`);
+                if (explicitLabel) return explicitLabel.textContent.trim();
+            }
+
+            const group = field.closest('.name-fields > div, .address-fields > div');
+            const groupLabel = group && group.querySelector('label');
+            if (groupLabel) return groupLabel.textContent.trim();
+
+            for (let sibling = field.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+                if (sibling.matches('label')) return sibling.textContent.trim();
+            }
+            return name.replace(/_/g, ' ');
+        }
+
+        function assistantFieldSchema(form) {
+            return Array.from(form.querySelectorAll('input[name], select[name], textarea[name]'))
+                .filter((field) => field.type !== 'hidden')
+                .map((field) => ({
+                    name: field.name,
+                    label: assistantFieldLabel(form, field.name),
+                    type: field instanceof HTMLSelectElement
+                        ? 'select'
+                        : field instanceof HTMLTextAreaElement
+                            ? 'textarea'
+                            : field.type,
+                    options: field instanceof HTMLSelectElement
+                        ? Array.from(field.options)
+                            .filter((option) => option.value)
+                            .map((option) => ({
+                                value: option.value,
+                                label: option.textContent.trim()
+                            }))
+                        : []
+                }));
+        }
+
+        function assistantCurrentFields(form) {
+            return Array.from(form.elements).reduce((fields, field) => {
+                if (field.name && field.name !== 'priority' && field.name !== 'fault_code') {
+                    fields[field.name] = field.value;
+                }
+                return fields;
+            }, {});
+        }
+
+        function applyAssistantFields(form, extractedFields) {
+            const fieldsToUpdate = Array.from(form.elements).filter(
+                (field) => field.name
+                    && Object.prototype.hasOwnProperty.call(extractedFields, field.name)
+            );
+            fieldsToUpdate.forEach((field) => {
+                const value = extractedFields[field.name];
+                if (
+                    field instanceof HTMLSelectElement
+                    && !Array.from(field.options).some((option) => option.value === value)
+                ) {
+                    return;
+                }
+                field.value = value;
+            });
+            fieldsToUpdate.forEach((field) => {
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                field.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+        }
+
+        function displayAssistantQuestion(form, fieldName, assistantQuestion = '') {
+            const field = form.elements.namedItem(fieldName);
+            if (!field || field.type === 'hidden') {
+                appendChatMessage(
+                    form,
+                    'assistant',
+                    'I could not identify a question for a required field. Please use Standard form or try again.'
+                );
+                return;
+            }
+            const question = assistantQuestion || assistantFieldLabel(form, fieldName);
+            const choices = field instanceof HTMLSelectElement
+                ? Array.from(field.options)
+                    .filter((option) => option.value)
+                    .map((option) => option.textContent.trim())
+                : [];
+            form.dataset.assistantQuestion = question;
+            form.dataset.assistantQuestionField = fieldName;
+            appendChatMessage(
+                form,
+                'assistant',
+                choices.length ? `${question}\n${choices.join('\n')}` : question
+            );
+            form.querySelector('[data-chat-answer]').focus();
+        }
+
+        function finishAssistantReport(form, completionMessage = '') {
+            const invalidField = Array.from(form.elements).find(
+                (field) => field.name && field.type !== 'hidden' && !field.checkValidity()
+            );
+            if (invalidField) {
+                displayAssistantQuestion(form, invalidField.name);
+                return;
+            }
+            if (completionMessage) {
+                appendChatMessage(form, 'assistant', completionMessage);
+            }
+            form.requestSubmit(form.querySelector('button[type="submit"]'));
+        }
+
+        document.querySelectorAll('.fault-form').forEach((form) => {
+            const startButton = form.querySelector('[data-chat-start]');
+            const controls = form.querySelector('.chat-controls');
+            const answerInput = form.querySelector('[data-chat-answer]');
+            const sendButton = form.querySelector('[data-chat-send]');
+            if (!startButton) return;
+
+            startButton.addEventListener('click', () => {
+                startButton.hidden = true;
+                controls.hidden = false;
+                form.dataset.assistantQuestion = '';
+                form.dataset.assistantQuestionField = '';
+                appendChatMessage(
+                    form,
+                    'assistant',
+                    'Describe the fault in your own words. Include any details you already know.'
+                );
+                answerInput.focus();
+            });
+
+            async function sendAssistantAnswer() {
+                const answer = answerInput.value.trim();
+                if (!answer || sendButton.disabled) return;
+
+                appendChatMessage(form, 'user', answer);
+                answerInput.value = '';
+                sendButton.disabled = true;
+
+                try {
+                    const chatResponse = await fetch(
+                        new URL('/api/chat', form.action),
+                        {
+                            method: 'POST',
+                            headers: {
+                                'Accept': 'application/json',
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                message: answer,
+                                question_field: form.dataset.assistantQuestionField || '',
+                                current_fields: assistantCurrentFields(form),
+                                field_schema: assistantFieldSchema(form)
+                            })
+                        }
+                    );
+                    const chatResult = await chatResponse.json().catch(() => ({}));
+                    if (!chatResponse.ok) {
+                        throw new Error(
+                            chatResult.error || 'The assistant could not process that answer.'
+                        );
+                    }
+
+                    applyAssistantFields(form, chatResult.extracted_data || {});
+                    if (chatResult.next_missing_field) {
+                        displayAssistantQuestion(
+                            form,
+                            chatResult.next_missing_field,
+                            chatResult.reply
+                        );
+                    } else {
+                        finishAssistantReport(form, chatResult.reply);
+                    }
+                } catch (error) {
+                    appendChatMessage(form, 'assistant', error.message);
+                } finally {
+                    sendButton.disabled = false;
+                    answerInput.focus();
+                }
+            }
+
+            sendButton.addEventListener('click', sendAssistantAnswer);
+            answerInput.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    sendAssistantAnswer();
+                }
             });
         });
 
@@ -1138,6 +1597,22 @@
                     form.querySelectorAll('select').forEach((select) => {
                         select.dispatchEvent(new Event('change'));
                     });
+                    if (reportMode === 'assistant') {
+                        document.querySelectorAll('.fault-form').forEach((otherForm) => {
+                            if (otherForm !== form) {
+                                otherForm.reset();
+                                otherForm.querySelectorAll('select').forEach((select) => {
+                                    select.dispatchEvent(new Event('change'));
+                                });
+                            }
+                            const chat = otherForm.querySelector('.assistant-chat');
+                            if (chat) {
+                                chat.querySelector('[data-chat-log]').replaceChildren();
+                                chat.querySelector('[data-chat-start]').hidden = false;
+                                chat.querySelector('.chat-controls').hidden = true;
+                            }
+                        });
+                    }
                     document.querySelector('.notice').textContent =
                         `Report ${result.report_id} was saved. `
                         + 'You can submit another report.';
