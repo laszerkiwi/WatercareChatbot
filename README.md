@@ -87,10 +87,11 @@ $env:BEDROCK_MODEL_ID = 'us.anthropic.claude-haiku-4-5-20251001-v1:0'
 ```
 
 The US inference profile may route requests to other US regions. Confirm model
-access and data residency requirements before deployment. `AI_REGION`,
-`AI_MAX_TOKENS`, and `AI_TEMPERATURE` configure the runtime client and response
-generation. The Lambda role is scoped to the configured model or inference
-profile. If Bedrock is unavailable, customers can still use Standard form.
+access, nonzero account-level request and token quotas, and data residency
+requirements before deployment. `AI_REGION`, `AI_MAX_TOKENS`, and
+`AI_TEMPERATURE` configure the runtime client and response generation. The
+Lambda role is scoped to the configured model or inference profile. If Bedrock
+is unavailable, customers can still use Standard form.
 
 ### 3. Lambda receives the request
 
@@ -180,8 +181,9 @@ A successful request returns:
 }
 ```
 
-The browser displays a confirmation. Failed validation, storage, and email
-operations return a suitable HTTP status and explanation.
+The browser displays a confirmation. Validation and storage failures return a
+suitable HTTP status and explanation. If email delivery fails after a report
+is saved, Lambda logs the email error and the API still returns success.
 
 CloudWatch receives Lambda logs, including saved-report warnings, email errors,
 storage errors, and invalid submissions.
