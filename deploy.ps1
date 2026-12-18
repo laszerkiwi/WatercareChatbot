@@ -44,8 +44,8 @@ $tempFile = Join-Path $env:TEMP "watercare-chatbot-$PID.html"
 $frontendNotice = '{% if error %}{{ error }}{% elif success %}Report {{ success }} was saved.{% else %}Complete every field so your report can be reviewed quickly.{% endif %}'
 $googleMapsApiKey = if ($env:GOOGLE_MAPS_API_KEY) { $env:GOOGLE_MAPS_API_KEY } else { '__GOOGLE_MAPS_API_KEY__' }
 (Get-Content (Join-Path $ProjectRoot 'chatbot.html') -Raw).Replace('__API_URL__', $api).Replace('__GOOGLE_MAPS_API_KEY__', $googleMapsApiKey).Replace($frontendNotice, 'Complete every field so your report can be reviewed quickly.') | Set-Content $tempFile -NoNewline
-aws s3 cp $tempFile "s3://$bucket/chatbot.html"
-aws s3 cp $tempFile "s3://$bucket/index.html"
+aws s3 cp $tempFile "s3://$bucket/chatbot.html" --content-type "text/html" --cache-control "no-cache, no-store, must-revalidate"
+aws s3 cp $tempFile "s3://$bucket/index.html" --content-type "text/html" --cache-control "no-cache, no-store, must-revalidate"
 aws s3 rm "s3://$bucket/dashboard.html"
 aws s3 cp (Join-Path $ProjectRoot 'favicon.ico') "s3://$bucket/favicon.ico" --content-type "image/vnd.microsoft.icon"
 Remove-Item $tempFile -Force

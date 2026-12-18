@@ -7,9 +7,19 @@ from html import escape
 from pathlib import Path
 from urllib.parse import parse_qs
 
+from botocore.exceptions import BotoCoreError, ClientError
+
+from bedrock_service import BedrockConfigurationError
+
 from app import (
+    ASSISTANT_EXTRACTABLE_FIELDS,
+    CALCULATED_FIELDS,
+    FAULT_TYPES,
     FIELDS,
+    chat_assistant,
+    extract_assistant_fields,
     get_allowed_origins,
+    get_missing_required_fields,
     save_report,
     send_email,
     validate_report,
@@ -17,6 +27,8 @@ from app import (
 
 
 submitted_times = {}
+assistant_submitted_times = {}
+REPORT_INPUT_FIELDS = set(FIELDS) - set(CALCULATED_FIELDS)
 
 
 def headers_lower(headers):
@@ -40,6 +52,86 @@ def rate_limit_reached(ip_address):
         return True
     submitted_times[ip_address] = recent + [now]
     return False
+
+
+def assistant_rate_limit_reached(ip_address):
+    limit = int(os.getenv("ASSISTANT_RATE_LIMIT_REQUESTS", "40"))
+    window = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
+    now = time.time()
+    recent = [
+        submitted_at
+        for submitted_at in assistant_submitted_times.get(ip_address, [])
+        if now - submitted_at < window
+    ]
+    if len(recent) >= limit:
+        assistant_submitted_times[ip_address] = recent
+        return True
+    assistant_submitted_times[ip_address] = recent + [now]
+    return False
+
+
+def normalize_assistant_report(submitted):
+    if not isinstance(submitted, dict) or any(
+        field not in REPORT_INPUT_FIELDS for field in submitted
+    ):
+        raise ValueError("Invalid report fields.")
+
+    report = {field: "" for field in FIELDS}
+    for field, value in submitted.items():
+        if not isinstance(value, str) or len(value) > 1000:
+            raise ValueError("Report fields must be strings of 1000 characters or fewer.")
+        report[field] = value.strip()
+    if report["fault_type"] and report["fault_type"] not in FAULT_TYPES:
+        raise ValueError("Choose a valid fault type.")
+    return report
+
+
+def validate_assistant_field_schema(field_schema):
+    if (
+        not isinstance(field_schema, list)
+        or not field_schema
+        or len(field_schema) > len(ASSISTANT_EXTRACTABLE_FIELDS)
+    ):
+        return False
+
+    seen = set()
+    for field in field_schema:
+        if not isinstance(field, dict):
+            return False
+        name = field.get("name")
+        label = field.get("label")
+        field_type = field.get("type")
+        options = field.get("options")
+        if (
+            not isinstance(name, str)
+            or name not in ASSISTANT_EXTRACTABLE_FIELDS
+            or name in CALCULATED_FIELDS
+            or name in seen
+            or not isinstance(label, str)
+            or not label.strip()
+            or len(label) > 300
+            or not isinstance(field_type, str)
+            or field_type not in {"select", "text", "textarea", "email", "tel", "number"}
+            or not isinstance(options, list)
+            or len(options) > 30
+        ):
+            return False
+        if field_type == "select":
+            if not options or any(
+                not isinstance(option, dict)
+                or not isinstance(option.get("value"), str)
+                or not option["value"]
+                or len(option["value"]) > 120
+                or not isinstance(option.get("label"), str)
+                or not option["label"]
+                or len(option["label"]) > 200
+                for option in options
+            ):
+                return False
+        elif options:
+            return False
+        seen.add(name)
+    return True
 
 
 def parse_body(event):
@@ -118,6 +210,158 @@ def lambda_handler(event, context):
 
     if method == "OPTIONS":
         return response(204, headers=cors)
+
+    if path == "/api/required-fields":
+        if method != "POST":
+            return response(405, headers=cors, json_body={"success": False, "error": "Method not allowed."})
+        try:
+            submitted = parse_body(event)
+            report = normalize_assistant_report(submitted)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return response(400, headers=cors, json_body={"error": "Invalid request body."})
+        except ValueError as error:
+            return response(400, headers=cors, json_body={"error": str(error)})
+
+        return response(200, headers=cors, json_body={
+            "missing_fields": get_missing_required_fields(report),
+        })
+
+    if path == "/api/chat":
+        if method != "POST":
+            return response(405, headers=cors, json_body={"error": "Method not allowed."})
+        if "application/json" not in headers.get("content-type", ""):
+            return response(415, headers=cors, json_body={
+                "error": "Content-Type must be application/json.",
+            })
+        try:
+            submitted = parse_body(event)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return response(400, headers=cors, json_body={"error": "Invalid request body."})
+        required_chat_keys = {"message", "current_fields", "field_schema"}
+        allowed_chat_keys = required_chat_keys | {"question_field"}
+        if (
+            not isinstance(submitted, dict)
+            or not required_chat_keys.issubset(submitted)
+            or not set(submitted).issubset(allowed_chat_keys)
+        ):
+            return response(400, headers=cors, json_body={
+                "error": "Invalid assistant request.",
+            })
+        message = submitted["message"]
+        current_fields = submitted["current_fields"]
+        field_schema = submitted["field_schema"]
+        question_field = submitted.get("question_field", "")
+        try:
+            current_fields = normalize_assistant_report(current_fields)
+        except ValueError:
+            return response(400, headers=cors, json_body={
+                "error": "Invalid assistant fields.",
+            })
+        schema_is_valid = validate_assistant_field_schema(field_schema)
+        schema_names = (
+            {field["name"] for field in field_schema}
+            if schema_is_valid
+            else set()
+        )
+        if (
+            not isinstance(message, str)
+            or not message.strip()
+            or len(message) > 1000
+            or not schema_is_valid
+            or not schema_names.issubset(current_fields)
+            or not isinstance(question_field, str)
+            or len(question_field) > 100
+            or (question_field and question_field not in schema_names)
+        ):
+            return response(400, headers=cors, json_body={
+                "error": "Provide a message of 1 to 1000 characters and valid form data.",
+            })
+
+        if assistant_rate_limit_reached(client_ip(event, headers)):
+            return response(429, headers=cors, json_body={
+                "error": "The assistant is receiving too many requests. Please try again shortly.",
+            })
+
+        try:
+            result = chat_assistant(
+                message.strip(),
+                current_fields,
+                field_schema,
+                question_field,
+            )
+        except BedrockConfigurationError:
+            logging.exception("Invalid Bedrock service configuration")
+            return response(503, headers=cors, json_body={
+                "error": "The AI assistant is not configured. Please use Standard form or try again later.",
+            })
+        except (BotoCoreError, ClientError):
+            logging.exception("Bedrock chat request failed")
+            return response(503, headers=cors, json_body={
+                "error": "The AI assistant is temporarily unavailable. Please try again later.",
+            })
+        except ValueError:
+            logging.exception("Bedrock returned an invalid chat response")
+            return response(502, headers=cors, json_body={
+                "error": "The AI assistant could not process that message. Please try again.",
+            })
+        return response(200, headers=cors, json_body=result)
+
+    if path == "/api/assistant/extract":
+        if method != "POST":
+            return response(405, headers=cors, json_body={"success": False, "error": "Method not allowed."})
+        try:
+            submitted = parse_body(event)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return response(400, headers=cors, json_body={"success": False, "error": "Invalid request body."})
+        if not isinstance(submitted, dict):
+            return response(400, headers=cors, json_body={"success": False, "error": "Invalid assistant request."})
+
+        answer = submitted.get("answer")
+        question = submitted.get("question", "")
+        current_fields = submitted.get("current_fields")
+        field_schema = submitted.get("field_schema")
+        try:
+            normalize_assistant_report(current_fields)
+        except ValueError:
+            return response(400, headers=cors, json_body={"success": False, "error": "Invalid assistant fields."})
+        if (
+            not isinstance(answer, str)
+            or not answer.strip()
+            or len(answer) > 1000
+            or not isinstance(question, str)
+            or len(question) > 500
+            or not validate_assistant_field_schema(field_schema)
+            or not {field["name"] for field in field_schema}.issubset(current_fields)
+        ):
+            return response(400, headers=cors, json_body={"success": False, "error": "Invalid assistant request."})
+
+        ip_address = client_ip(event, headers)
+        if assistant_rate_limit_reached(ip_address):
+            return response(429, headers=cors, json_body={
+                "success": False,
+                "error": "The assistant is receiving too many requests. Please try again shortly.",
+            })
+        try:
+            extracted = extract_assistant_fields(
+                answer.strip(),
+                question.strip(),
+                current_fields,
+                field_schema,
+            )
+        except (BedrockConfigurationError, BotoCoreError, ClientError):
+            logging.exception("Could not extract AI assistant report fields")
+            return response(503, headers=cors, json_body={
+                "success": False,
+                "error": "The AI assistant is temporarily unavailable. Please try again or use Standard form.",
+            })
+        except (ValueError, json.JSONDecodeError):
+            logging.exception("The AI assistant returned invalid report fields")
+            return response(502, headers=cors, json_body={
+                "success": False,
+                "error": "The AI assistant could not process that description. Please try again.",
+            })
+
+        return response(200, headers=cors, json_body={"success": True, "fields": extracted})
 
     if path not in ("/", ""):
         return response(404, headers=cors, json_body={"success": False, "error": "Not found."})

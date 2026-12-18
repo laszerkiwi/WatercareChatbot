@@ -77,12 +77,12 @@ Retrying after compilation should use Bedrock's cached schema.
 The Bedrock model is selected at deployment through the required
 `BEDROCK_MODEL_ID` environment variable. The ID is not hardcoded in Python or
 the CloudFormation template. `BedrockService` reads it at runtime, so changing
-models requires configuration only. For the existing `us-east-2` deployment,
-AWS currently lists [Claude Sonnet 5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html)
+models requires configuration only. For the existing `us-east-2` deployment, the configured model is
+[Claude Haiku 4.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.html)
 through the US inference profile:
 
 ```powershell
-$env:BEDROCK_MODEL_ID = 'us.anthropic.claude-sonnet-5-5'
+$env:BEDROCK_MODEL_ID = 'us.anthropic.claude-haiku-4-5-20251001-v1:0'
 .\deploy.ps1
 ```
 

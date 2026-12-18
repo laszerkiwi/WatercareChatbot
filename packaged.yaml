@@ -1,6 +1,12 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Watercare chatbot AWS API service
+Parameters:
+  BedrockModelId:
+    Type: String
+    MinLength: 1
+    Description: Bedrock model or inference profile ID supplied through 
+      BEDROCK_MODEL_ID
 Globals:
   HttpApi:
     CorsConfiguration:
@@ -103,9 +109,9 @@ Resources:
       Runtime: python3.12
       Handler: lambda_function.lambda_handler
       CodeUri: 
-        s3://watercare-chatbot-deploy-324096428043/dbdfbcb4aa8cd7c15d758282106be187
+        s3://watercare-chatbot-deploy-324096428043/7c973ffcb4f07434fa3515a007a9c96e
       MemorySize: 256
-      Timeout: 30
+      Timeout: 150
       Environment:
         Variables:
           REPORTS_TABLE:
@@ -118,6 +124,13 @@ Resources:
             Fn::Sub: https://${WebsiteDistribution.DomainName}
           RATE_LIMIT_REQUESTS: '20'
           RATE_LIMIT_WINDOW_SECONDS: '60'
+          AI_REGION:
+            Ref: AWS::Region
+          BEDROCK_MODEL_ID:
+            Ref: BedrockModelId
+          AI_MAX_TOKENS: '800'
+          AI_TEMPERATURE: '0'
+          ASSISTANT_RATE_LIMIT_REQUESTS: '40'
       Policies:
       - Statement:
           Effect: Allow
@@ -133,6 +146,26 @@ Resources:
           Resource:
           - Fn::Sub: 
               arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/shane.desouza@water.co.nz
+      - Statement:
+          Effect: Allow
+          Action:
+          - bedrock:InvokeModel*
+          Resource:
+          - Fn::Sub: 
+              arn:aws:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}
+          - Fn::Sub: 
+              arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}
+      - Statement:
+          Effect: Allow
+          Action:
+          - bedrock:InvokeModel*
+          Resource:
+          - arn:aws:bedrock:*::foundation-model/*
+          Condition:
+            StringLike:
+              bedrock:InferenceProfileArn:
+                Fn::Sub: 
+                  arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}
       Events:
         Api:
           Type: HttpApi
