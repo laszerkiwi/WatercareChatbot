@@ -11,6 +11,7 @@ from app import (
     CALCULATED_FIELDS,
     EMAIL_QUESTION_LABELS,
     FIELDS,
+    PRIORITY_RESPONSE_TIMEFRAMES,
     chat_assistant,
     get_required_fields,
     get_priority_and_fault_code,
@@ -711,6 +712,59 @@ class FaultReportTests(unittest.TestCase):
         email_body = ses_client.return_value.send_email.call_args.kwargs["Message"]["Body"]["Text"]["Data"]
         self.assertIn("Priority: P1\n", email_body)
         self.assertIn("Code: FWNW\n", email_body)
+
+    def test_water_and_wastewater_submissions_return_priority_response_timeframes(self):
+        report = self.base_report("water")
+        report.update(
+            {
+                "fault_details": "A leak is coming from the garden tap.",
+                "water_fault_type": "water-leak",
+                "water_leak_location": "meter-box-road",
+                "water_leak_rate": "garden-hose",
+                "water_leak_access_issues": "no",
+                "water_leak_property_damage": "no",
+            }
+        )
+        response = self.post(report, headers={"Accept": "application/json"})
+
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(
+            json.loads(response["body"])["response_timeframe"],
+            PRIORITY_RESPONSE_TIMEFRAMES["P2"],
+        )
+
+        wastewater_report = self.base_report("wastewater")
+        wastewater_report.update(
+            {
+                "fault_details": "There is a persistent wastewater odour.",
+                "wastewater_fault_type": "odour",
+                "odour_overflow_signs": "no",
+                "odour_source": "gully-trap",
+                "odour_access_issues": "no",
+                "odour_frequency": "intermittent",
+            }
+        )
+        wastewater_response = self.post(
+            wastewater_report,
+            headers={"Accept": "application/json"},
+            source_ip="203.0.113.11",
+        )
+        wastewater_result = json.loads(wastewater_response["body"])
+        self.assertEqual(wastewater_response["statusCode"], 200)
+        self.assertEqual(wastewater_result["fault_type"], "wastewater")
+        self.assertEqual(
+            wastewater_result["response_timeframe"],
+            PRIORITY_RESPONSE_TIMEFRAMES["P5"],
+        )
+        self.assertEqual(
+            PRIORITY_RESPONSE_TIMEFRAMES,
+            {
+                "P5": "3 working days",
+                "P4": "24 hours",
+                "P2": "4 hours",
+                "P1": "1 hour",
+            },
+        )
 
     def test_water_email_includes_answered_questions_and_leaves_fault_details_empty(self):
         report = {field: "" for field in FIELDS}

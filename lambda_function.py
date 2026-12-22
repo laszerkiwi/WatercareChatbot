@@ -16,6 +16,7 @@ from app import (
     CALCULATED_FIELDS,
     FAULT_TYPES,
     FIELDS,
+    PRIORITY_RESPONSE_TIMEFRAMES,
     chat_assistant,
     extract_assistant_fields,
     get_allowed_origins,
@@ -408,5 +409,12 @@ def lambda_handler(event, context):
         return response(503, chatbot_page("The report could not be saved. Please try again."), cors)
 
     if wants_json:
-        return response(200, headers=cors, json_body={"success": True, "report_id": report_id})
+        result = {"success": True, "report_id": report_id}
+        if (
+            report["fault_type"] in ("water", "wastewater")
+            and report["priority"] in PRIORITY_RESPONSE_TIMEFRAMES
+        ):
+            result["fault_type"] = report["fault_type"]
+            result["response_timeframe"] = PRIORITY_RESPONSE_TIMEFRAMES[report["priority"]]
+        return response(200, headers=cors, json_body=result)
     return response(200, chatbot_page(report_id=report_id), cors)

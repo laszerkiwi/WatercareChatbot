@@ -77,6 +77,12 @@ OTHER_FIELDS = [
 CALCULATED_FIELDS = ["priority", "fault_code"]
 FIELDS = COMMON_FIELDS + OTHER_FIELDS + CALCULATED_FIELDS
 ASSISTANT_EXTRACTABLE_FIELDS = set(FIELDS) - set(CALCULATED_FIELDS)
+PRIORITY_RESPONSE_TIMEFRAMES = {
+    "P5": "3 working days",
+    "P4": "24 hours",
+    "P2": "4 hours",
+    "P1": "1 hour",
+}
 ASSISTANT_ROOT_FIELDS = {
     "fault_type",
     "water_fault_type",

@@ -308,6 +308,21 @@
             color: #7a271a;
         }
 
+        .submission-confirmation {
+            margin: 0 0 22px;
+            padding: 12px 14px;
+            border: 1px solid #b7dfc9;
+            border-left: 4px solid var(--success);
+            border-radius: 8px;
+            background: #edf8f1;
+            color: #155c3a;
+            font-size: 14px;
+        }
+
+        .submission-confirmation[hidden] {
+            display: none;
+        }
+
         label {
             display: block;
             margin: 18px 0 6px;
@@ -513,6 +528,7 @@
                 <p class="notice">
                     {% if error %}{{ error }}{% elif success %}Report {{ success }} was saved.{% else %}Complete every field so your report can be reviewed quickly.{% endif %}
                 </p>
+                <div class="submission-confirmation" role="status" aria-live="polite" hidden></div>
 
                 <form id="water-form" class="fault-form" method="post" action="__API_URL__">
                     <div data-report-details></div>
@@ -1001,6 +1017,7 @@
         });
 
         const initialNotice = document.querySelector('.notice');
+        const submissionConfirmation = document.querySelector('.submission-confirmation');
         if (initialNotice) {
             if (/was saved/i.test(initialNotice.textContent)) {
                 initialNotice.classList.add('success');
@@ -1656,6 +1673,8 @@
                 event.preventDefault();
                 const submitButton = form.querySelector('button[type="submit"]');
                 submitButton.disabled = true;
+                submissionConfirmation.hidden = true;
+                initialNotice.hidden = false;
 
                 try {
                     const response = await fetch(form.action, {
@@ -1693,13 +1712,21 @@
                             }
                         });
                     }
-                    document.querySelector('.notice').textContent =
-                        `Report ${result.report_id} was saved. `
-                        + 'You can submit another report.';
-                    document.querySelector('.notice').className = 'notice success';
+                    if (result.response_timeframe) {
+                        initialNotice.hidden = true;
+                        submissionConfirmation.textContent =
+                            `Your ${result.fault_type} report has now been sent to our team for triaging and logging. `
+                            + `Our team will respond within ${result.response_timeframe}.`;
+                        submissionConfirmation.hidden = false;
+                    } else {
+                        initialNotice.textContent =
+                            `Report ${result.report_id} was saved. `
+                            + 'You can submit another report.';
+                        initialNotice.className = 'notice success';
+                    }
                 } catch (error) {
-                    document.querySelector('.notice').textContent = error.message;
-                    document.querySelector('.notice').className = 'notice error';
+                    initialNotice.textContent = error.message;
+                    initialNotice.className = 'notice error';
                 } finally {
                     submitButton.disabled = false;
                 }

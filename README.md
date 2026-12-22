@@ -184,6 +184,10 @@ A successful request returns:
 The browser displays a confirmation. Validation and storage failures return a
 suitable HTTP status and explanation. If email delivery fails after a report
 is saved, Lambda logs the email error and the API still returns success.
+For Water and Wastewater reports with an assigned priority, the browser's
+confirmation also shows the expected response timeframe from the backend
+priority rules: P5 is 3 working days, P4 is 24 hours, P2 is 4 hours, and P1 is
+1 hour.
 
 CloudWatch receives Lambda logs, including saved-report warnings, email errors,
 storage errors, and invalid submissions.
