@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" href="/favicon.ico">
-    <title>Report a Watercare Fault</title>
+    <title>Watercare report</title>
     <style>
         :root {
             --navy: #073c49;
@@ -408,6 +408,25 @@
             font-weight: bold;
         }
 
+        .upload-button {
+            margin-top: 8px;
+            padding: 10px 14px;
+            border: 1px solid #087c87;
+            border-radius: 6px;
+            background: #eef7f8;
+            color: #073c49;
+            cursor: pointer;
+            font: inherit;
+            font-weight: bold;
+        }
+
+        .upload-status,
+        .upload-help {
+            margin: 8px 0 0;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
         .field-feedback {
             min-height: 20px;
             margin-top: 4px;
@@ -474,9 +493,9 @@
     <main>
         <section class="card">
             <div class="intro">
-                <p class="eyebrow">Watercare fault reports</p>
-                <h1>Report a fault</h1>
-                <p>Choose the type of fault, then complete the questions that apply.</p>
+                <p class="eyebrow">Watercare reports</p>
+                <h1>Make a report</h1>
+                <p>Choose a report type, then complete the questions that apply.</p>
                 <div id="mode-picker" class="mode-picker" role="group" aria-label="Reporting mode">
                     <button id="choose-standard" class="mode-option" type="button">
                         Standard form
@@ -484,13 +503,13 @@
                     </button>
                     <button id="choose-assistant" class="mode-option" type="button">
                         AI assistant
-                        <span>Chat through the fault questions step by step.</span>
+                        <span>Chat through the questions step by step.</span>
                     </button>
                 </div>
             </div>
             <div id="report-workflow" hidden>
                 <button id="change-mode" class="change-mode" type="button">Choose another mode</button>
-                <div class="tabs" role="tablist" aria-label="Fault report type">
+                <div class="tabs" role="tablist" aria-label="Report type">
                     <button
                         class="tab-button active"
                         type="button"
@@ -520,13 +539,13 @@
                         aria-controls="other-form"
                         data-form="other-form"
                     >
-                        Other faults
+                        Other
                     </button>
                 </div>
 
             <div class="form-panel">
                 <p class="notice">
-                    {% if error %}{{ error }}{% elif success %}Report {{ success }} was saved.{% else %}Complete every field so your report can be reviewed quickly.{% endif %}
+                    Complete every field so your report can be reviewed quickly.
                 </p>
                 <div class="submission-confirmation" role="status" aria-live="polite" hidden></div>
 
@@ -911,13 +930,55 @@
 
                 <form id="other-form" class="fault-form" method="post" action="__API_URL__" hidden>
                     <div data-report-details></div>
-                    <label for="other_fault_type">Fault type</label>
+                    <label for="other_fault_type">Report type</label>
                     <select id="other_fault_type" name="fault_type" required>
-                        <option value="">Choose a fault type</option>
+                        <option value="">Choose a type</option>
                         <option value="stormwater">Stormwater</option>
                         <option value="reinstatement">Reinstatement</option>
                         <option value="reimbursement">Reimbursement</option>
                     </select>
+                    <section id="reimbursement-fields" hidden>
+                        <label for="watercare_account_number">Watercare account number</label>
+                        <input
+                            id="watercare_account_number"
+                            name="watercare_account_number"
+                            pattern="[0-9]{7}-[0-9]{2}"
+                            maxlength="10"
+                            placeholder="0000000-00"
+                            title="Enter the account number in the format 0000000-00"
+                        >
+
+                        <label for="bank_account_number">Bank account number</label>
+                        <input
+                            id="bank_account_number"
+                            name="bank_account_number"
+                            pattern="[0-9]{2}-[0-9]{4}-[0-9]{7}-[0-9]{3}"
+                            maxlength="19"
+                            placeholder="00-0000-0000000-000"
+                            title="Enter the bank account number in the format 00-0000-0000000-000"
+                        >
+
+                        <label for="bank_account_name">Bank account name</label>
+                        <input id="bank_account_name" name="bank_account_name" maxlength="100">
+
+                        <label for="service_request_details">Service Request number/details</label>
+                        <textarea
+                            id="service_request_details"
+                            name="service_request_details"
+                            maxlength="1000"
+                            rows="5"
+                        ></textarea>
+
+                        <h2>Upload paid invoice</h2>
+                        <p class="upload-help">
+                            You can select multiple files (up to 27 MB total) to fit within the 40 MB email limit.
+                        </p>
+                        <button class="upload-button" type="button" data-upload-trigger>
+                            Choose files
+                        </button>
+                        <input id="paid_invoice_files" name="paid_invoice_files" type="file" multiple hidden>
+                        <p class="upload-status" data-upload-status aria-live="polite">No files selected.</p>
+                    </section>
                     <button type="submit">Submit report</button>
                 </form>
             </div>
@@ -968,32 +1029,32 @@
         </select>
 
         <div class="address-picker">
-            <label>Find the fault address</label>
+            <label>Find the address</label>
             <input
                 class="address-search"
                 type="text"
                 autocomplete="off"
                 placeholder="Search for an address in Auckland"
-                aria-label="Search for the fault address"
+                aria-label="Search for the address"
             >
-            <div class="address-map" aria-label="Fault location map"></div>
+            <div class="address-map" aria-label="Reported location map"></div>
         </div>
 
         <div class="address-fields">
             <div>
-                <label>Fault house number</label>
+                <label>House number</label>
                 <input name="house_number" maxlength="20" required readonly>
             </div>
             <div>
-                <label>Fault street name</label>
+                <label>Street name</label>
                 <input name="street_name" maxlength="120" required readonly>
             </div>
             <div>
-                <label>Fault suburb</label>
+                <label>Suburb</label>
                 <input name="suburb" maxlength="120" required readonly>
             </div>
             <div>
-                <label>Fault postcode</label>
+                <label>Postcode</label>
                 <input
                     name="postcode"
                     inputmode="numeric"
@@ -1618,6 +1679,118 @@
             }
         );
 
+        const otherFaultType = document.querySelector('#other_fault_type');
+        const reimbursementFields = document.querySelector('#reimbursement-fields');
+        const reimbursementInputs = reimbursementFields.querySelectorAll(
+            'input:not([type="file"]), textarea'
+        );
+        const invoiceFiles = document.querySelector('#paid_invoice_files');
+        const invoiceStatus = document.querySelector('[data-upload-status]');
+
+        otherFaultType.addEventListener('change', () => {
+            const isReimbursement = otherFaultType.value === 'reimbursement';
+            reimbursementFields.hidden = !isReimbursement;
+            reimbursementInputs.forEach((field) => {
+                field.required = isReimbursement;
+                if (!isReimbursement) field.value = '';
+            });
+            if (!isReimbursement) {
+                invoiceFiles.value = '';
+                invoiceStatus.textContent = 'No files selected.';
+            }
+        });
+
+        document.querySelector('[data-upload-trigger]').addEventListener('click', () => {
+            invoiceFiles.click();
+        });
+        const maxInvoiceBytes = 27 * 1024 * 1024;
+        const maxInvoiceFiles = 50;
+        invoiceFiles.addEventListener('change', () => {
+            const files = Array.from(invoiceFiles.files);
+            const totalBytes = files.reduce((total, file) => total + file.size, 0);
+            invoiceStatus.textContent = files.length > maxInvoiceFiles
+                ? `Choose no more than ${maxInvoiceFiles} invoice files.`
+                : totalBytes > maxInvoiceBytes
+                ? 'Selected files exceed the 27 MB total upload limit.'
+                : files.length
+                    ? files.map((file) => file.name).join(', ')
+                    : 'No files selected.';
+        });
+
+        async function uploadInvoiceFiles(form) {
+            const files = Array.from(invoiceFiles.files);
+            if (!files.length) return { uploadToken: '', uploads: [] };
+
+            if (files.length > maxInvoiceFiles) {
+                throw new Error(`Choose no more than ${maxInvoiceFiles} invoice files.`);
+            }
+            const totalBytes = files.reduce((total, file) => total + file.size, 0);
+            if (totalBytes > maxInvoiceBytes) {
+                throw new Error('Invoice files must total no more than 27 MB.');
+            }
+
+            invoiceStatus.textContent = 'Preparing invoice files for upload.';
+            const presignResponse = await fetch(
+                new URL('/api/invoices/presign', form.action),
+                {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        files: files.map((file) => ({
+                            name: file.name,
+                            size: file.size,
+                            content_type: file.type || 'application/octet-stream'
+                        }))
+                    })
+                }
+            );
+            const presignResult = await presignResponse.json().catch(() => ({}));
+            if (!presignResponse.ok) {
+                throw new Error(presignResult.error || 'Invoice uploads are unavailable.');
+            }
+            if (
+                !presignResult.upload_token
+                || !Array.isArray(presignResult.uploads)
+                || presignResult.uploads.length !== files.length
+            ) {
+                throw new Error('Could not prepare every invoice file for upload.');
+            }
+
+            const uploads = [];
+            for (const [index, file] of files.entries()) {
+                const upload = presignResult.uploads[index];
+                if (!upload) {
+                    throw new Error('Could not prepare every invoice file for upload.');
+                }
+                invoiceStatus.textContent =
+                    `Uploading invoice file ${index + 1} of ${files.length}.`;
+                const uploadBody = new FormData();
+                Object.entries(upload.fields).forEach(([name, value]) => {
+                    uploadBody.append(name, value);
+                });
+                uploadBody.append('file', file);
+                const uploadResponse = await fetch(upload.url, {
+                    method: 'POST',
+                    body: uploadBody
+                });
+                if (!uploadResponse.ok) {
+                    throw new Error(`Could not upload ${file.name}. Please try again.`);
+                }
+                uploads.push({
+                    key: upload.key,
+                    filename: upload.filename
+                });
+            }
+            invoiceStatus.textContent = 'Invoice files uploaded.';
+            return {
+                uploadToken: presignResult.upload_token,
+                uploads
+            };
+        }
+
         document.querySelector('#other-form').addEventListener('submit', (event) => {
             const messages = {
                 stormwater: 'For stormwater issues, call Auckland Council on 09 301 0101 (available 24/7)',
@@ -1628,13 +1801,6 @@
                     '- Your contact details and concerns',
                     '- Any photos, if available'
                 ].join('\n'),
-                reimbursement: [
-                    'Please email faults@water.co.nz with the following information:',
-                    '- Paid invoice from your service provider',
-                    '- Bank account number and name (for quick processing)',
-                    '- Watercare account number',
-                    '- Service Request number, or a detailed explanation of the fault'
-                ].join('\n')
             };
             const message = messages[event.currentTarget.elements.fault_type.value];
             if (message) {
@@ -1668,7 +1834,7 @@
 
         document.querySelectorAll('.fault-form').forEach((form) => {
             form.addEventListener('submit', async (event) => {
-                if (event.defaultPrevented || form.id === 'other-form') return;
+                if (event.defaultPrevented) return;
 
                 event.preventDefault();
                 const submitButton = form.querySelector('button[type="submit"]');
@@ -1677,14 +1843,28 @@
                 initialNotice.hidden = false;
 
                 try {
+                    const formData = new FormData(form);
+                    formData.delete('paid_invoice_files');
+                    if (
+                        form.id === 'other-form'
+                        && otherFaultType.value === 'reimbursement'
+                    ) {
+                        const invoiceUpload = await uploadInvoiceFiles(form);
+                        if (invoiceUpload.uploadToken) {
+                            formData.set('invoice_upload_token', invoiceUpload.uploadToken);
+                            formData.set('invoice_uploads', JSON.stringify(invoiceUpload.uploads));
+                        }
+                    }
+                    const requestBody = new URLSearchParams(formData);
+                    const requestHeaders = {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
+                    };
                     const response = await fetch(form.action, {
                         method: 'POST',
-                        body: new URLSearchParams(new FormData(form)),
-                        headers: {
-                            'Accept': 'application/json',
-                            'X-Requested-With': 'XMLHttpRequest',
-                            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
-                        }
+                        body: requestBody,
+                        headers: requestHeaders
                     });
                     const result = await response.json().catch(() => ({}));
 
@@ -1693,6 +1873,9 @@
                     }
 
                     form.reset();
+                    if (form.id === 'other-form') {
+                        otherFaultType.dispatchEvent(new Event('change'));
+                    }
                     form.querySelectorAll('select').forEach((select) => {
                         select.dispatchEvent(new Event('change'));
                     });

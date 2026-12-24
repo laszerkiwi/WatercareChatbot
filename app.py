@@ -32,6 +32,10 @@ OTHER_FIELDS = [
     "address_latitude",
     "address_longitude",
     "fault_details",
+    "watercare_account_number",
+    "bank_account_number",
+    "bank_account_name",
+    "service_request_details",
     "water_fault_type",
     "water_leak_location",
     "water_leak_rate",
@@ -240,6 +244,14 @@ def get_required_fields(report):
                 required += ODOUR_REQUIRED_FIELDS
                 if report["odour_overflow_signs"] == "yes":
                     required += OVERFLOW_REQUIRED_FIELDS
+
+    if report["fault_type"] == "reimbursement":
+        required += [
+            "watercare_account_number",
+            "bank_account_number",
+            "bank_account_name",
+            "service_request_details",
+        ]
 
     return required
 
@@ -487,12 +499,11 @@ def get_email_address(report):
     )
 
 
-def send_email(report, report_id):
-    # Email Water and Wastewater reports only if SES is enabled.
-    if report["fault_type"] not in ["water", "wastewater"]:
-        return
+def send_email(report, report_id, attachments=None):
+    if report["fault_type"] not in ["water", "wastewater", "reimbursement"]:
+        return False
     if os.getenv("SES_ENABLED") != "true":
-        return
+        return False
 
     email_text = "Fault report " + report_id + "\n\n"
     email_text += "Customer Details\n"
@@ -511,12 +522,54 @@ def send_email(report, report_id):
     email_text += f"Priority: {report['priority'] or 'Not assigned'}\n"
     email_text += f"Code: {report['fault_code']}\n"
 
-    email_text += "\nQuestions and answers:\n"
-    email_text += "\n".join(get_email_question_answers(report))
-    email_text += f"\n\nDetails: {report['fault_details']}\n"
+    if report["fault_type"] == "reimbursement":
+        email_text += "\n\nReimbursement details\n"
+        email_text += f"Watercare account number: {report['watercare_account_number']}\n"
+        email_text += f"Bank account number: {report['bank_account_number']}\n"
+        email_text += f"Bank account name: {report['bank_account_name']}\n"
+        email_text += f"Service Request number/fault details: {report['service_request_details']}\n"
+    else:
+        email_text += "\nQuestions and answers:\n"
+        email_text += "\n".join(get_email_question_answers(report))
+        email_text += f"\n\nDetails: {report['fault_details']}\n"
 
     recipient = os.getenv("FAULT_EMAIL_RECIPIENT", "shane.desouza@water.co.nz")
     sender = os.getenv("SES_SENDER_EMAIL", recipient)
+    if report["fault_type"] == "reimbursement":
+        ses = boto3.client("sesv2", region_name=os.getenv("AWS_REGION", "us-east-2"))
+        content = {
+            "Simple": {
+                "Subject": {"Data": "Fault report - " + report["fault_type"]},
+                "Body": {"Text": {"Data": email_text}},
+            }
+        }
+        if attachments:
+            mime_token = r"[A-Za-z0-9!#$&'*+.^_`|~-]+"
+            ses_attachments = []
+            for attachment in attachments:
+                content_type = attachment["content_type"]
+                maintype, _, subtype = content_type.partition("/")
+                if not re.fullmatch(mime_token, maintype) or not re.fullmatch(
+                    mime_token, subtype
+                ):
+                    content_type = "application/octet-stream"
+                filename = attachment["filename"].replace("\\", "/").split("/")[-1]
+                filename = re.sub(r"[\x00-\x1f\x7f]", "", filename)[:255]
+                ses_attachments.append({
+                    "RawContent": attachment["content"],
+                    "FileName": filename or "invoice",
+                    "ContentType": content_type,
+                    "ContentDisposition": "ATTACHMENT",
+                    "ContentTransferEncoding": "BASE64",
+                })
+            content["Simple"]["Attachments"] = ses_attachments
+        ses.send_email(
+            FromEmailAddress=sender,
+            Destination={"ToAddresses": [recipient]},
+            Content=content,
+        )
+        return True
+
     ses = boto3.client("ses", region_name=os.getenv("AWS_REGION", "us-east-2"))
     ses.send_email(
         Source=sender,
@@ -526,6 +579,7 @@ def send_email(report, report_id):
             "Body": {"Text": {"Data": email_text}},
         },
     )
+    return True
 
 
 def get_allowed_origins():
@@ -737,6 +791,18 @@ def validate_report(report):
         return "Choose a valid relationship to the property."
     if len(report["fault_details"]) > 1000:
         return "Fault details must be 1000 characters or fewer."
+    if len(report["service_request_details"]) > 1000:
+        return "Service Request number/fault details must be 1000 characters or fewer."
+    if report["fault_type"] == "reimbursement":
+        if len(report["bank_account_name"]) > 100:
+            return "Bank account name must be 100 characters or fewer."
+        if not re.fullmatch(r"[0-9]{7}-[0-9]{2}", report["watercare_account_number"]):
+            return "Enter a Watercare account number in the format 0000000-00."
+        if not re.fullmatch(
+            r"[0-9]{2}-[0-9]{4}-[0-9]{7}-[0-9]{3}",
+            report["bank_account_number"],
+        ):
+            return "Enter a bank account number in the format 00-0000-0000000-000."
     if get_missing_required_fields(report):
         return "Please fill in all fields."
     if not re.fullmatch(r"[0-9]+", report["phone_number"]):

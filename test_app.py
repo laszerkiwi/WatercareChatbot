@@ -1,3 +1,4 @@
+import io
 import json
 import re
 import sqlite3
@@ -19,7 +20,12 @@ from app import (
     send_email,
 )
 from bedrock_service import BedrockConfigurationError, BedrockService
-from lambda_function import assistant_submitted_times, lambda_handler, submitted_times
+from lambda_function import (
+    assistant_submitted_times,
+    chatbot_page,
+    lambda_handler,
+    submitted_times,
+)
 
 
 def api_event(method="GET", path="/", body=None, headers=None, query=None, source_ip="203.0.113.10"):
@@ -109,6 +115,143 @@ class FaultReportTests(unittest.TestCase):
         result = json.loads(response["body"])
         self.assertTrue(result["success"])
         self.assertTrue(result["report_id"])
+
+    def test_chatbot_page_renders_notice_without_template_markup(self):
+        page = chatbot_page()
+
+        self.assertIn("Complete every field so your report can be reviewed quickly.", page)
+        self.assertNotIn("{%", page)
+        self.assertNotIn("{{", page)
+        self.assertIn("&lt;invalid&gt;", chatbot_page("<invalid>"))
+        self.assertIn("Report WTR-123 was saved.", chatbot_page(report_id="WTR-123"))
+
+    def test_reimbursement_requires_valid_account_details(self):
+        report = self.base_report("reimbursement")
+        report.update({
+            "watercare_account_number": "1234567-89",
+            "bank_account_number": "12-1234-1234567-123",
+            "bank_account_name": "Test Customer",
+            "service_request_details": "Service Request 12345",
+        })
+        report["bank_account_number"] = "1234"
+
+        response = self.post(report, headers={"Accept": "application/json"})
+
+        self.assertEqual(response["statusCode"], 400)
+        self.assertIn("bank account number in the format", response["body"])
+
+    def test_reimbursement_service_request_details_are_limited_to_1000_characters(self):
+        report = self.base_report("reimbursement")
+        report.update({
+            "watercare_account_number": "1234567-89",
+            "bank_account_number": "12-1234-1234567-123",
+            "bank_account_name": "Test Customer",
+            "service_request_details": "x" * 1001,
+        })
+
+        response = self.post(report, headers={"Accept": "application/json"})
+
+        self.assertEqual(response["statusCode"], 400)
+        self.assertIn("1000 characters or fewer", response["body"])
+
+    def test_reimbursement_email_includes_uploaded_invoice(self):
+        report = self.base_report("reimbursement")
+        upload_token = "a" * 32
+        upload_key = f"reimbursement/{upload_token}/{'b' * 32}"
+        report.update({
+            "watercare_account_number": "1234567-89",
+            "bank_account_number": "12-1234-1234567-123",
+            "bank_account_name": "Test Customer",
+            "service_request_details": "Service Request 12345",
+            "invoice_upload_token": upload_token,
+            "invoice_uploads": json.dumps([{
+                "key": upload_key,
+                "filename": "paid-invoice.pdf",
+            }]),
+        })
+        s3_client = Mock()
+        s3_client.head_object.return_value = {
+            "ContentLength": len(b"invoice-pdf"),
+            "ContentType": "application/pdf",
+        }
+        s3_client.get_object.return_value = {"Body": io.BytesIO(b"invoice-pdf")}
+        s3_client.delete_objects.return_value = {"Errors": []}
+        sesv2_client = Mock()
+
+        def client_for_service(service_name, **kwargs):
+            return s3_client if service_name == "s3" else sesv2_client
+
+        with patch.dict("os.environ", {"SES_ENABLED": "true"}):
+            with patch.dict("os.environ", {"INVOICE_UPLOAD_BUCKET": "invoice-bucket"}):
+                with patch("lambda_function.boto3.client", side_effect=client_for_service):
+                    response = self.post(report, headers={"Accept": "application/json"})
+
+        self.assertEqual(response["statusCode"], 200)
+        email = sesv2_client.send_email.call_args.kwargs
+        self.assertEqual(email["Content"]["Simple"]["Attachments"][0], {
+            "RawContent": b"invoice-pdf",
+            "FileName": "paid-invoice.pdf",
+            "ContentType": "application/pdf",
+            "ContentDisposition": "ATTACHMENT",
+            "ContentTransferEncoding": "BASE64",
+        })
+        self.assertIn(
+            "Watercare account number: 1234567-89",
+            email["Content"]["Simple"]["Body"]["Text"]["Data"],
+        )
+        self.assertIn(upload_key, [item["Key"] for item in s3_client.delete_objects.call_args.kwargs["Delete"]["Objects"]])
+
+    def test_invoice_upload_presigning_enforces_total_size_limit(self):
+        body = json.dumps({
+            "files": [{
+                "name": "invoice.pdf",
+                "size": 27 * 1024 * 1024 + 1,
+                "content_type": "application/pdf",
+            }],
+        })
+        event = api_event(
+            "POST",
+            "/api/invoices/presign",
+            body,
+            {"content-type": "application/json"},
+        )
+        with patch.dict("os.environ", {"INVOICE_UPLOAD_BUCKET": "invoice-bucket"}):
+            with patch("lambda_function.boto3.client") as s3_client:
+                response = lambda_handler(event, None)
+
+        self.assertEqual(response["statusCode"], 400)
+        self.assertIn("27 MB", response["body"])
+        s3_client.assert_not_called()
+
+    def test_invoice_upload_presigning_returns_private_s3_post(self):
+        body = json.dumps({
+            "files": [{
+                "name": "paid-invoice.pdf",
+                "size": 1024,
+                "content_type": "application/pdf",
+            }],
+        })
+        event = api_event(
+            "POST",
+            "/api/invoices/presign",
+            body,
+            {"content-type": "application/json"},
+        )
+        with patch.dict("os.environ", {"INVOICE_UPLOAD_BUCKET": "invoice-bucket"}):
+            with patch("lambda_function.boto3.client") as s3_client:
+                s3_client.return_value.generate_presigned_post.return_value = {
+                    "url": "https://s3.example.test",
+                    "fields": {"key": "reimbursement/test"},
+                }
+                response = lambda_handler(event, None)
+
+        self.assertEqual(response["statusCode"], 200)
+        result = json.loads(response["body"])
+        self.assertEqual(result["uploads"][0]["filename"], "paid-invoice.pdf")
+        self.assertEqual(
+            s3_client.return_value.generate_presigned_post.call_args.kwargs["Conditions"][-1],
+            ["content-length-range", 1, 1024 + 65536],
+        )
 
     def test_conversation_extraction_rejects_calculated_fields_in_input(self):
         event = api_event(
@@ -574,7 +717,10 @@ class FaultReportTests(unittest.TestCase):
 
     def test_frontend_fields_match_backend_report_schema(self):
         frontend = Path(__file__).with_name("chatbot.html").read_text(encoding="utf-8")
-        frontend_fields = set(re.findall(r'\bname=["\']([^"\']+)["\']', frontend)) - {"viewport"}
+        frontend_fields = (
+            set(re.findall(r'\bname=["\']([^"\']+)["\']', frontend))
+            - {"viewport", "paid_invoice_files"}
+        )
         self.assertEqual(frontend_fields, set(FIELDS) - set(CALCULATED_FIELDS))
 
     def test_priority_and_fault_code_rules(self):
@@ -884,6 +1030,10 @@ class FaultReportTests(unittest.TestCase):
             "formatted_address",
             "fault_type",
             "fault_details",
+            "watercare_account_number",
+            "bank_account_number",
+            "bank_account_name",
+            "service_request_details",
             "priority",
             "fault_code",
             "address_latitude",

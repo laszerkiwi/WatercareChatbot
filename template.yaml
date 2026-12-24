@@ -32,6 +32,36 @@ Resources:
         - {AttributeName: report_id, AttributeType: S}
       KeySchema:
         - {AttributeName: report_id, KeyType: HASH}
+  InvoiceUploadBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - !Sub "https://${WebsiteDistribution.DomainName}"
+            AllowedMethods:
+              - POST
+            AllowedHeaders:
+              - "*"
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireIncompleteInvoiceUploads
+            Status: Enabled
+            Prefix: reimbursement/
+            ExpirationInDays: 1
   WebsiteBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -91,6 +121,7 @@ Resources:
       Environment:
         Variables:
           REPORTS_TABLE: !Ref ReportsTable
+          INVOICE_UPLOAD_BUCKET: !Ref InvoiceUploadBucket
           SES_ENABLED: 'true'
           FAULT_EMAIL_RECIPIENT: shane.desouza@water.co.nz
           ALLOWED_WEB_ORIGIN: !Sub 'https://${WebsiteDistribution.DomainName}'
@@ -103,6 +134,13 @@ Resources:
           AI_TEMPERATURE: '0'
           ASSISTANT_RATE_LIMIT_REQUESTS: '40'
       Policies:
+        - Statement:
+            Effect: Allow
+            Action:
+              - s3:PutObject
+              - s3:GetObject
+              - s3:DeleteObject
+            Resource: !Sub '${InvoiceUploadBucket.Arn}/reimbursement/*'
         - Statement:
             Effect: Allow
             Action: dynamodb:PutItem

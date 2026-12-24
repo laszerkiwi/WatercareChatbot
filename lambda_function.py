@@ -2,11 +2,14 @@ import base64
 import json
 import logging
 import os
+import re
 import time
 from html import escape
 from pathlib import Path
+from uuid import uuid4
 from urllib.parse import parse_qs
 
+import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
 from bedrock_service import BedrockConfigurationError
@@ -30,6 +33,8 @@ from app import (
 submitted_times = {}
 assistant_submitted_times = {}
 REPORT_INPUT_FIELDS = set(FIELDS) - set(CALCULATED_FIELDS)
+MAX_ATTACHMENT_BYTES = 27 * 1024 * 1024
+MAX_ATTACHMENT_COUNT = 50
 
 
 def headers_lower(headers):
@@ -151,6 +156,159 @@ def parse_body(event):
     return {key: values[-1] for key, values in parsed.items()}
 
 
+def safe_filename(filename):
+    filename = filename.replace("\\", "/").split("/")[-1]
+    return re.sub(r"[\x00-\x1f\x7f]", "", filename)[:255]
+
+
+def create_invoice_uploads(files, bucket):
+    if not isinstance(files, list) or not files:
+        raise ValueError("Choose at least one invoice file.")
+    if len(files) > MAX_ATTACHMENT_COUNT:
+        raise ValueError(f"Choose no more than {MAX_ATTACHMENT_COUNT} invoice files.")
+
+    upload_token = uuid4().hex
+    upload_specs = []
+    total_size = 0
+    for file_info in files:
+        if not isinstance(file_info, dict):
+            raise ValueError("Invalid invoice file details.")
+        filename = file_info.get("name")
+        size = file_info.get("size")
+        content_type = file_info.get("content_type") or "application/octet-stream"
+        if (
+            not isinstance(filename, str)
+            or not safe_filename(filename)
+            or not isinstance(size, int)
+            or isinstance(size, bool)
+            or size < 1
+            or not isinstance(content_type, str)
+            or not re.fullmatch(
+                r"[A-Za-z0-9!#$&'*+.^_`|~-]+/[A-Za-z0-9!#$&'*+.^_`|~-]+",
+                content_type,
+            )
+        ):
+            raise ValueError("Invalid invoice file details.")
+        total_size += size
+        if total_size > MAX_ATTACHMENT_BYTES:
+            raise ValueError("Invoice files must total no more than 27 MB.")
+        upload_specs.append({
+            "filename": safe_filename(filename),
+            "size": size,
+            "content_type": content_type,
+        })
+
+    s3 = boto3.client("s3")
+    uploads = []
+    for spec in upload_specs:
+        key = f"reimbursement/{upload_token}/{uuid4().hex}"
+        post = s3.generate_presigned_post(
+            Bucket=bucket,
+            Key=key,
+            Fields={"Content-Type": spec["content_type"]},
+            Conditions=[
+                {"Content-Type": spec["content_type"]},
+                ["content-length-range", 1, spec["size"] + 65536],
+            ],
+            ExpiresIn=900,
+        )
+        uploads.append({
+            "key": key,
+            "filename": spec["filename"],
+            "url": post["url"],
+            "fields": post["fields"],
+        })
+    return {"upload_token": upload_token, "uploads": uploads}
+
+
+def load_invoice_attachments(upload_token, uploads, fault_type):
+    if not upload_token and not uploads:
+        return [], []
+    if fault_type != "reimbursement":
+        raise ValueError("Invoice files can only be used with reimbursement reports.")
+    if (
+        not isinstance(upload_token, str)
+        or not re.fullmatch(r"[a-f0-9]{32}", upload_token)
+        or not isinstance(uploads, list)
+        or not uploads
+        or len(uploads) > MAX_ATTACHMENT_COUNT
+    ):
+        raise ValueError("Invalid invoice upload details.")
+
+    bucket = os.getenv("INVOICE_UPLOAD_BUCKET")
+    if not bucket:
+        raise ValueError("Invoice uploads are not configured.")
+    s3 = boto3.client("s3")
+    attachment_specs = []
+    seen_keys = set()
+    total_size = 0
+    for upload in uploads:
+        if (
+            not isinstance(upload, dict)
+            or set(upload) != {"key", "filename"}
+            or not isinstance(upload["key"], str)
+            or not re.fullmatch(
+                rf"reimbursement/{upload_token}/[a-f0-9]{{32}}",
+                upload["key"],
+            )
+            or upload["key"] in seen_keys
+            or not isinstance(upload["filename"], str)
+            or not safe_filename(upload["filename"])
+        ):
+            raise ValueError("Invalid invoice upload details.")
+        seen_keys.add(upload["key"])
+        try:
+            metadata = s3.head_object(Bucket=bucket, Key=upload["key"])
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") in {
+                "404",
+                "NoSuchKey",
+                "NotFound",
+            }:
+                raise ValueError(
+                    "An invoice upload could not be found. Please select it again."
+                ) from error
+            raise
+        file_size = metadata.get("ContentLength", 0)
+        total_size += file_size
+        if file_size < 1 or total_size > MAX_ATTACHMENT_BYTES:
+            raise ValueError("Invoice files must total no more than 27 MB.")
+        attachment_specs.append((upload, metadata))
+
+    attachments = []
+    keys = []
+    for upload, metadata in attachment_specs:
+        result = s3.get_object(Bucket=bucket, Key=upload["key"])
+        body = result["Body"]
+        try:
+            content = body.read(MAX_ATTACHMENT_BYTES + 1)
+        finally:
+            body.close()
+        if len(content) != metadata["ContentLength"]:
+            raise ValueError("An invoice upload was incomplete. Please select it again.")
+        attachments.append({
+            "filename": safe_filename(upload["filename"]),
+            "content_type": metadata.get("ContentType", "application/octet-stream"),
+            "content": content,
+        })
+        keys.append(upload["key"])
+    return attachments, keys
+
+
+def delete_invoice_uploads(keys):
+    if not keys:
+        return
+    bucket = os.getenv("INVOICE_UPLOAD_BUCKET")
+    if not bucket:
+        raise ValueError("Invoice uploads are not configured.")
+    result = boto3.client("s3").delete_objects(
+        Bucket=bucket,
+        Delete={"Objects": [{"Key": key} for key in keys], "Quiet": True},
+    )
+    if result.get("Errors"):
+        raise RuntimeError("One or more invoice uploads could not be deleted.")
+
+
 def cors_headers(event, headers):
     origin = headers.get("origin", "").rstrip("/")
     result = {}
@@ -180,21 +338,11 @@ def read_page(name):
 
 def chatbot_page(message="", report_id=None):
     html = read_page("chatbot.html")
+    default_notice = "Complete every field so your report can be reviewed quickly."
     if message:
-        html = html.replace(
-            "{% if error %}{{ error }}{% elif success %}Report {{ success }} was saved.{% else %}Complete every field so your report can be reviewed quickly.{% endif %}",
-            escape(message),
-        )
+        html = html.replace(default_notice, escape(message))
     elif report_id:
-        html = html.replace(
-            "{% if error %}{{ error }}{% elif success %}Report {{ success }} was saved.{% else %}Complete every field so your report can be reviewed quickly.{% endif %}",
-            "Report " + escape(report_id) + " was saved.",
-        )
-    else:
-        html = html.replace(
-            "{% if error %}{{ error }}{% elif success %}Report {{ success }} was saved.{% else %}Complete every field so your report can be reviewed quickly.{% endif %}",
-            "Complete every field so your report can be reviewed quickly.",
-        )
+        html = html.replace(default_notice, "Report " + escape(report_id) + " was saved.")
     return html
 
 
@@ -211,6 +359,58 @@ def lambda_handler(event, context):
 
     if method == "OPTIONS":
         return response(204, headers=cors)
+
+    if path == "/api/invoices/presign":
+        if method != "POST":
+            return response(405, headers=cors, json_body={
+                "success": False,
+                "error": "Method not allowed.",
+            })
+        if "application/json" not in headers.get("content-type", ""):
+            return response(415, headers=cors, json_body={
+                "success": False,
+                "error": "Content-Type must be application/json.",
+            })
+        if rate_limit_reached(client_ip(event, headers)):
+            return response(429, headers=cors, json_body={
+                "success": False,
+                "error": "Too many uploads. Please try again shortly.",
+            })
+        try:
+            submitted = parse_body(event)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return response(400, headers=cors, json_body={
+                "success": False,
+                "error": "Invalid upload request.",
+            })
+        if not isinstance(submitted, dict) or set(submitted) != {"files"}:
+            return response(400, headers=cors, json_body={
+                "success": False,
+                "error": "Invalid upload request.",
+            })
+        bucket = os.getenv("INVOICE_UPLOAD_BUCKET")
+        if not bucket:
+            return response(503, headers=cors, json_body={
+                "success": False,
+                "error": "Invoice uploads are not configured.",
+            })
+        try:
+            uploads = create_invoice_uploads(submitted["files"], bucket)
+        except ValueError as error:
+            return response(400, headers=cors, json_body={
+                "success": False,
+                "error": str(error),
+            })
+        except (BotoCoreError, ClientError):
+            logging.exception("Could not create invoice upload URLs")
+            return response(503, headers=cors, json_body={
+                "success": False,
+                "error": "Invoice uploads are temporarily unavailable.",
+            })
+        return response(200, headers=cors, json_body={
+            "success": True,
+            **uploads,
+        })
 
     if path == "/api/required-fields":
         if method != "POST":
@@ -386,7 +586,20 @@ def lambda_handler(event, context):
         submitted = parse_body(event)
     except (json.JSONDecodeError, UnicodeDecodeError):
         return response(400, headers=cors, json_body={"success": False, "error": "Invalid request body."})
+    if not isinstance(submitted, dict):
+        return response(400, headers=cors, json_body={
+            "success": False,
+            "error": "Invalid request body.",
+        })
 
+    upload_token = submitted.pop("invoice_upload_token", "")
+    try:
+        invoice_uploads = json.loads(submitted.pop("invoice_uploads", "[]"))
+    except (json.JSONDecodeError, TypeError):
+        return response(400, headers=cors, json_body={
+            "success": False,
+            "error": "Invalid invoice upload details.",
+        })
     report = {field: str(submitted.get(field, "")).strip() for field in FIELDS}
     error = validate_report(report)
     wants_json = "application/json" in headers.get("accept", "") or headers.get("x-requested-with") == "XMLHttpRequest"
@@ -397,11 +610,35 @@ def lambda_handler(event, context):
         return response(400, chatbot_page(error), cors)
 
     try:
+        attachments, uploaded_keys = load_invoice_attachments(
+            upload_token,
+            invoice_uploads,
+            report["fault_type"],
+        )
+    except ValueError as error:
+        return response(400, headers=cors, json_body={
+            "success": False,
+            "error": str(error),
+        })
+    except (BotoCoreError, ClientError):
+        logging.exception("Could not retrieve reimbursement invoice uploads")
+        return response(503, headers=cors, json_body={
+            "success": False,
+            "error": "Invoice uploads are temporarily unavailable. Please try again.",
+        })
+
+    try:
         report_id = save_report(report)
         try:
-            send_email(report, report_id)
+            email_sent = send_email(report, report_id, attachments)
         except Exception:
             logging.exception("Could not send email for fault report %s", report_id)
+        else:
+            if email_sent and uploaded_keys:
+                try:
+                    delete_invoice_uploads(uploaded_keys)
+                except Exception:
+                    logging.exception("Could not delete reimbursement invoice uploads")
     except Exception:
         logging.exception("Could not save fault report")
         if wants_json:
